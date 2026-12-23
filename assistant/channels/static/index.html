@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>我的助理 · 知我计划</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-soft: #161a23;
+    --bg-card: #1c2130;
+    --border: #2a3040;
+    --text: #e6e9f0;
+    --text-dim: #8b93a7;
+    --accent: #d4a24e;
+    --accent-soft: rgba(212, 162, 78, 0.14);
+    --user-bubble: #2b3a55;
+    --radius: 14px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text);
+    height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 24px; border-bottom: 1px solid var(--border);
+    background: var(--bg-soft);
+  }
+  header .logo {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #f0c878, var(--accent) 70%);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; flex-shrink: 0;
+  }
+  header h1 { font-size: 16px; font-weight: 600; }
+  header .sub { font-size: 12px; color: var(--text-dim); }
+  header .spacer { flex: 1; }
+  header button {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    transition: all .15s;
+  }
+  header button:hover { color: var(--text); border-color: var(--accent); }
+  header button.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+  /* 家庭视图:实例切换 tab */
+  .inst-tabs { display: flex; gap: 6px; margin-left: 18px; }
+  .inst-tabs button {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    padding: 7px 16px; border-radius: 999px; cursor: pointer; font-size: 13px; transition: all .15s;
+  }
+  .inst-tabs button:hover { color: var(--text); border-color: var(--accent); }
+  .inst-tabs button.active { color: #14100a; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- 左侧:对话区 ---------- */
+  #chat-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .msg { display: flex; gap: 10px; max-width: 78%; animation: fadein .25s ease; }
+  .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+  .msg .avatar {
+    width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 14px;
+    background: var(--bg-card); border: 1px solid var(--border);
+  }
+  .msg.assistant .avatar { background: radial-gradient(circle at 30% 30%, #f0c878, var(--accent) 75%); border: none; }
+  .bubble {
+    padding: 10px 14px; border-radius: var(--radius); line-height: 1.7;
+    font-size: 14.5px; word-break: break-word; min-width: 0;
+  }
+  .msg.user .bubble { background: var(--user-bubble); border-bottom-right-radius: 4px; white-space: pre-wrap; }
+  .msg-body { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
+  .msg.user .msg-body { align-items: flex-end; }
+  .msg-meta { font-size: 11px; color: var(--text-dim); margin-top: 4px; opacity: .85; }
+  #load-more {
+    align-self: center; background: transparent; border: 1px dashed var(--border);
+    color: var(--text-dim); font-size: 12px; padding: 4px 16px; border-radius: 999px;
+    cursor: pointer; transition: all .15s;
+  }
+  #load-more:hover { color: var(--accent); border-color: var(--accent); }
+  .divider {
+    align-self: center; color: var(--text-dim); font-size: 11.5px;
+    display: flex; align-items: center; gap: 10px; margin: 4px 0;
+  }
+  .divider::before, .divider::after { content: ""; width: 40px; height: 1px; background: var(--border); }
+  .msg.assistant .bubble { background: var(--bg-card); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .bubble strong { color: var(--accent); }
+  /* ---------- 助理消息 Markdown 渲染 ---------- */
+  .msg.assistant .bubble > :first-child { margin-top: 0; }
+  .msg.assistant .bubble > :last-child { margin-bottom: 0; }
+  .bubble p { margin: .5em 0; }
+  .bubble h1, .bubble h2, .bubble h3,
+  .bubble h4, .bubble h5, .bubble h6 {
+    color: var(--accent); margin: .8em 0 .4em; line-height: 1.4;
+  }
+  .bubble h1 { font-size: 1.25em; } .bubble h2 { font-size: 1.15em; }
+  .bubble h3 { font-size: 1.08em; } .bubble h4, .bubble h5, .bubble h6 { font-size: 1em; }
+  .bubble ul, .bubble ol { margin: .5em 0; padding-left: 1.4em; }
+  .bubble li { margin: .25em 0; }
+  .bubble li::marker { color: var(--accent); }
+  .bubble blockquote {
+    margin: .5em 0; padding: 4px 12px; color: var(--text-dim);
+    border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 8px 8px 0;
+  }
+  .bubble pre {
+    margin: .5em 0; padding: 10px 12px; overflow-x: auto; max-width: 100%;
+    background: #0b0d12; border: 1px solid var(--border); border-radius: 8px;
+  }
+  .bubble pre code { padding: 0; background: none; border: none; color: #c8d3e8; }
+  .bubble code {
+    padding: 1px 5px; border-radius: 5px; font-size: .9em;
+    background: rgba(212, 162, 78, .12); border: 1px solid var(--border);
+    color: #e8c98a; font-family: Consolas, "Courier New", monospace;
+  }
+  .bubble table { border-collapse: collapse; margin: .5em 0; display: block; overflow-x: auto; max-width: 100%; }
+  .bubble th, .bubble td { border: 1px solid var(--border); padding: 4px 10px; }
+  .bubble th { background: var(--bg-soft); color: var(--accent); }
+  .bubble hr { border: none; border-top: 1px dashed var(--border); margin: .8em 0; }
+  .bubble a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .bubble del { color: var(--text-dim); }
+  .cursor::after { content: "▍"; color: var(--accent); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes fadein { from { opacity: 0; transform: translateY(6px); } }
+
+  #peer-bar {
+    display: none; align-items: center; gap: 12px;
+    padding: 10px 24px; border-bottom: 1px solid var(--border);
+    background: var(--accent-soft); font-size: 13px; color: var(--text-dim);
+  }
+  #peer-bar .spacer { flex: 1; }
+  #peer-bar button {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    padding: 4px 12px; border-radius: 8px; cursor: pointer; font-size: 12.5px; transition: all .15s;
+  }
+  #peer-bar button:hover { color: var(--accent); border-color: var(--accent); }
+
+  #quick { display: flex; gap: 8px; padding: 0 24px 8px; flex-wrap: wrap; }
+  #quick button {
+    background: var(--bg-card); border: 1px solid var(--border); color: var(--text-dim);
+    font-size: 12.5px; padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: all .15s;
+  }
+  #quick button:hover { color: var(--accent); border-color: var(--accent); }
+
+  #input-bar { display: flex; gap: 10px; padding: 12px 24px 20px; }
+  #input {
+    flex: 1; background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 16px; color: var(--text);
+    font-size: 14.5px; font-family: inherit; resize: none; outline: none;
+    max-height: 140px; line-height: 1.5;
+  }
+  #input:focus { border-color: var(--accent); }
+  #send {
+    background: var(--accent); border: none; color: #14100a; font-weight: 600;
+    padding: 0 22px; border-radius: 12px; cursor: pointer; font-size: 14px;
+    transition: opacity .15s;
+  }
+  #send:disabled { opacity: .4; cursor: default; }
+
+  /* ---------- 右侧:表情 + 记忆 ---------- */
+  #right-pane {
+    width: 380px; flex-shrink: 0; border-left: 1px solid var(--border);
+    background: var(--bg-soft); display: flex; flex-direction: column; min-height: 0;
+  }
+
+  /* 上:表情区 */
+  #face-panel {
+    height: 44%; min-height: 250px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; position: relative; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 42%, rgba(212, 162, 78, 0.10), transparent 62%);
+  }
+  #face-wrap { width: 168px; height: 168px; animation: floaty 4.5s ease-in-out infinite; }
+  @keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+  #face-wrap svg { width: 100%; height: 100%; filter: drop-shadow(0 10px 22px rgba(212, 162, 78, .25)); }
+  .eye { transform-box: fill-box; transform-origin: center; animation: eyeblink 4.8s infinite; }
+  @keyframes eyeblink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.08); } }
+  #face-label {
+    font-size: 15px; font-weight: 600; color: var(--accent);
+    display: flex; align-items: center; gap: 8px;
+  }
+  #face-label::before, #face-label::after {
+    content: ""; width: 22px; height: 1px; background: var(--border);
+  }
+  #face-caption { font-size: 12.5px; color: var(--text-dim); }
+  .face-pop { animation: facepop .35s ease; }
+  @keyframes facepop { from { transform: scale(.92); opacity: .4; } }
+
+  /* 下:记忆区 */
+  #memory-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #memory-panel .tabs { display: flex; border-bottom: 1px solid var(--border); }
+  #memory-panel .tabs button {
+    flex: 1; background: none; border: none; color: var(--text-dim);
+    padding: 11px; cursor: pointer; font-size: 13.5px; border-bottom: 2px solid transparent;
+  }
+  #memory-panel .tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  /* 家庭视图只读模式:隐藏记忆页签与手动添加 */
+  #memory-panel.readonly .tabs { display: none; }
+  #mem-body { flex: 1; overflow-y: auto; padding: 14px 16px; }
+
+  .stat-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .stat {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 7px 11px; font-size: 12px; color: var(--text-dim);
+  }
+  .stat b { display: block; color: var(--accent); font-size: 17px; }
+
+  .mem-item {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 8px; font-size: 13px; line-height: 1.6;
+    animation: fadein .3s ease; position: relative;
+  }
+  .mem-item .meta { color: var(--text-dim); font-size: 11.5px; margin-top: 4px; }
+  .mem-actions { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; }
+  .mem-item:hover .mem-actions { opacity: 1; }
+  .mem-actions button {
+    background: var(--bg-soft); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text-dim); font-size: 11px; padding: 2px 7px; cursor: pointer;
+  }
+  .mem-actions button:hover { color: var(--accent); border-color: var(--accent); }
+  .mem-item.editing { padding: 10px; }
+  .mem-item textarea {
+    width: 100%; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px;
+    color: var(--text); font-family: inherit; font-size: 13px; line-height: 1.6;
+    padding: 8px; resize: vertical; min-height: 56px; outline: none;
+  }
+  .mem-item textarea:focus { border-color: var(--accent); }
+  .edit-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .edit-row.end { justify-content: flex-end; gap: 8px; }
+  .edit-row select {
+    background: var(--bg-soft); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 4px 8px; font-size: 12.5px; outline: none;
+  }
+  .edit-inherit { font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .btn-save {
+    background: var(--accent); color: #14100a; border: none; border-radius: 8px;
+    padding: 5px 14px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn-cancel {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    border-radius: 8px; padding: 5px 12px; font-size: 12.5px; cursor: pointer;
+  }
+  #memory-panel .tabs #btn-add { flex: 0 0 auto; padding: 0 16px; color: var(--accent); font-size: 16px; }
+  .tag {
+    display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); margin-right: 6px;
+  }
+  .evo-line {
+    font-size: 12.5px; line-height: 1.6; color: var(--text-dim);
+    padding: 6px 0; border-bottom: 1px dashed var(--border);
+  }
+  .empty { color: var(--text-dim); font-size: 13px; text-align: center; padding: 30px 0; }
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* 窄屏:右栏收起,点按钮浮层展开 */
+  @media (max-width: 960px) {
+    #right-pane { display: none; }
+    #right-pane.open {
+      display: flex; position: fixed; top: 65px; right: 0; bottom: 0;
+      z-index: 20; box-shadow: -12px 0 40px rgba(0, 0, 0, .5);
+    }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">∞</div>
+  <div>
+    <h1>我的助理</h1>
+    <div class="sub">知我计划 · Phase 1 —— 它在每一天里,学习成为你</div>
+  </div>
+  <div class="inst-tabs" id="inst-tabs" style="display:none"></div>
+  <div class="spacer"></div>
+  <button id="btn-side" onclick="toggleRight()">灵魂档案</button>
+</header>
+
+<main>
+  <!-- 左:对话 -->
+  <div id="chat-pane">
+    <div id="messages"></div>
+    <div id="peer-bar">
+      <span id="peer-note">👀 只读 · 这里展示该实例的对话和记忆,每 20 秒自动刷新</span>
+      <div class="spacer"></div>
+      <button onclick="refreshPeerAll()">⟳ 立即刷新</button>
+    </div>
+    <div id="quick">
+      <button onclick="quick('开始访谈')">🎙 开始访谈</button>
+      <button onclick="quick('继续访谈')">↪ 继续访谈</button>
+      <button onclick="quick('结束访谈')">⏹ 结束访谈</button>
+      <button onclick="quick('我的档案')">📇 我的档案</button>
+      <button onclick="quick('这条不要记')">🚫 这条不要记</button>
+      <button onclick="exportArchive()">💾 导出档案</button>
+    </div>
+    <div id="input-bar">
+      <textarea id="input" rows="1" placeholder="聊聊想法、问问问题,或点「开始访谈」……(Enter 发送,Shift+Enter 换行)"></textarea>
+      <button id="send" onclick="send()">发送</button>
+    </div>
+  </div>
+
+  <!-- 右:表情 + 记忆 -->
+  <div id="right-pane">
+    <div id="face-panel">
+      <div id="face-wrap"></div>
+      <div id="face-label">温和</div>
+      <div id="face-caption">我在,随时聊</div>
+    </div>
+    <div id="memory-panel">
+      <div class="tabs">
+        <button id="tab-arch" class="active" onclick="switchTab('arch')">📇 对我的记忆</button>
+        <button id="tab-evo" onclick="switchTab('evo')">🌱 进化日志</button>
+        <button id="btn-add" onclick="startEdit('new')" title="手动记一条">＋</button>
+      </div>
+      <div id="mem-body"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const messagesEl = document.getElementById('messages');
+const inputEl = document.getElementById('input');
+const sendBtn = document.getElementById('send');
+let busy = false;
+let currentTab = 'arch';
+
+// ---------- 家庭视图状态 ----------
+let INST = { self: 'me', peers: [] };
+let view = 'me';            // 当前页签:'me'(自己,可读写)或其他实例名(只读)
+let peerName = null;
+let oldestPeerId = null;
+let newestPeerId = 0;
+const PEER_LABELS = {};
+
+// ---------- 渲染 ----------
+function escapeHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function renderText(s) {
+  return escapeHtml(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+// 行内格式:加粗/斜体/删除线/行内代码/链接(调用前需已 escapeHtml)
+function mdInline(s) {
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (m, c) => { codes.push('<code>' + c + '</code>'); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  s = s.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
+       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+       .replace(/(^|[\s(（])\*([^*\n]+)\*(?=[\s).,;:!?，。；：]|$)/g, '$1<em>$2</em>')
+       .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+       .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => codes[i]);
+}
+// 完整 Markdown → HTML(先转义,安全渲染,支持流式片段中未闭合的代码块)
+function renderMarkdown(src) {
+  if (!src) return '';
+  const codeBlocks = [];
+  src = src.replace(/```[^\n]*\n?([\s\S]*?)(```|$)/g, (m, code) => {
+    codeBlocks.push('<pre><code>' + escapeHtml(code.replace(/\n+$/, '')) + '</code></pre>');
+    return '\u0000CB' + (codeBlocks.length - 1) + '\u0000';
+  });
+  const lines = escapeHtml(src).split(/\r?\n/);
+  const out = [];
+  let para = [], quote = [], list = null;  // list = {tag, items}
+  const flushPara  = () => { if (para.length)  { out.push('<p>' + para.map(mdInline).join('<br>') + '</p>'); para = []; } };
+  const flushQuote = () => { if (quote.length) { out.push('<blockquote>' + quote.map(mdInline).join('<br>') + '</blockquote>'); quote = []; } };
+  const flushList  = () => { if (list) { out.push('<' + list.tag + '>' + list.items.join('') + '</' + list.tag + '>'); list = null; } };
+  const flushAll   = () => { flushPara(); flushQuote(); flushList(); };
+  const parseRow = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    const cb = t.match(/^\u0000CB(\d+)\u0000$/);
+    if (cb) { flushAll(); out.push(codeBlocks[+cb[1]]); continue; }
+    if (!t) { flushAll(); continue; }
+    const h = t.match(/^(#{1,6})\s+(.+)$/);
+    if (h) { flushAll(); out.push(`<h${h[1].length}>` + mdInline(h[2]) + `</h${h[1].length}>`); continue; }
+    if (/^(-{3,}|\*{3,})$/.test(t)) { flushAll(); out.push('<hr>'); continue; }
+    if (t.startsWith('&gt;')) { flushPara(); flushList(); quote.push(t.replace(/^&gt;\s?/, '')); continue; }
+    const ul = t.match(/^[-*+]\s+(.+)$/);
+    const ol = t.match(/^\d+[.)]\s+(.+)$/);
+    if (ul || ol) {
+      flushPara(); flushQuote();
+      const tag = ul ? 'ul' : 'ol';
+      if (!list || list.tag !== tag) flushList();
+      if (!list) list = { tag, items: [] };
+      list.items.push('<li>' + mdInline((ul || ol)[1]) + '</li>');
+      continue;
+    }
+    // 表格:当前行含 |,下一行是 |---| 分隔行
+    if (t.includes('|') && i + 1 < lines.length && lines[i + 1].includes('-')
+        && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1])) {
+      flushAll();
+      const head = parseRow(t);
+      i += 1;  // 跳过分隔行
+      let body = '';
+      while (i + 1 < lines.length && lines[i + 1].trim().includes('|')) {
+        i++;
+        body += '<tr>' + parseRow(lines[i]).map(c => '<td>' + mdInline(c) + '</td>').join('') + '</tr>';
+      }
+      out.push('<table><thead><tr>' + head.map(c => '<th>' + mdInline(c) + '</th>').join('')
+        + '</tr></thead><tbody>' + body + '</tbody></table>');
+      continue;
+    }
+    flushList(); flushQuote();
+    para.push(t);
+  }
+  flushAll();
+  return out.join('\n');
+}
+function addMsg(role, text, meta) {
+  const msg = document.createElement('div');
+  msg.className = 'msg ' + role;
+  const html = role === 'assistant' ? renderMarkdown(text) : renderText(text);
+  msg.innerHTML = `<div class="avatar">${role === 'user' ? '我' : '∞'}</div>
+    <div class="msg-body"><div class="bubble">${html}</div>${meta ? `<div class="msg-meta">${meta}</div>` : ''}</div>`;
+  messagesEl.appendChild(msg);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return msg.querySelector('.bubble');
+}
+function addTyping() {
+  const bubble = addMsg('assistant', '');
+  bubble.classList.add('cursor');
+  return bubble;
+}
+
+// ---------- 历史对话 ----------
+function channelName(sid) {
+  if (sid === 'web') return '网页';
+  if (sid.startsWith('ou_')) return '飞书';
+  if (/^(cli|default)/.test(sid)) return '命令行';
+  return '其他通道';
+}
+let oldestId = null;
+let newestId = 0;   // 已渲染的最新消息 id,轮询增量同步其他通道用
+function historyNode(r) {
+  const msg = document.createElement('div');
+  msg.className = 'msg ' + r.role;
+  const html = r.role === 'assistant' ? renderMarkdown(r.content) : renderText(r.content);
+  const meta = escapeHtml(`${channelName(r.session_id)} · ${r.ts}`);
+  msg.innerHTML = `<div class="avatar">${r.role === 'user' ? '我' : '∞'}</div>
+    <div class="msg-body"><div class="bubble">${html}</div><div class="msg-meta">${meta}</div></div>`;
+  return msg;
+}
+async function loadHistory() {
+  const data = await fetch('/api/history?limit=100').then(r => r.json());
+  if (!data.rows.length) return false;
+  const btn = document.createElement('button');
+  btn.id = 'load-more';
+  btn.textContent = '↑ 加载更早的对话';
+  btn.onclick = loadMore;
+  btn.style.display = data.has_more ? '' : 'none';
+  messagesEl.appendChild(btn);
+  for (const r of data.rows) messagesEl.appendChild(historyNode(r));
+  oldestId = data.rows[0].id;
+  newestId = data.rows[data.rows.length - 1].id;
+  const divider = document.createElement('div');
+  divider.className = 'divider';
+  divider.textContent = '新的对话';
+  messagesEl.appendChild(divider);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return true;
+}
+async function loadMore() {
+  const btn = document.getElementById('load-more');
+  btn.disabled = true; btn.textContent = '加载中…';
+  const data = await fetch('/api/history?limit=100&before=' + oldestId).then(r => r.json());
+  const frag = document.createDocumentFragment();
+  for (const r of data.rows) frag.appendChild(historyNode(r));
+  btn.after(frag);
+  oldestId = data.rows[0].id;
+  btn.style.display = data.has_more ? '' : 'none';
+  btn.disabled = false; btn.textContent = '↑ 加载更早的对话';
+}
+
+// 轮询同步其他通道(飞书/命令行等)的新消息;
+// session_id 为 web 的行本页已实时渲染,跳过避免重复
+async function pollSelf() {
+  try {
+    const data = await fetch('/api/history?limit=100&after=' + newestId).then(r => r.json());
+    if (!data.rows.length) return;
+    newestId = data.rows[data.rows.length - 1].id;
+    const rows = data.rows.filter(r => r.session_id !== 'web');
+    if (!rows.length) return;
+    const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 80;
+    for (const r of rows) messagesEl.appendChild(historyNode(r));
+    if (nearBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
+    refreshMemories();   // 飞书对话可能沉淀了新档案
+  } catch (e) { /* 忽略,下一轮重试 */ }
+}
+
+// ---------- 表情引擎 ----------
+const EMOTIONS = {
+  gentle:    { label: '温和', caption: '我在,随时聊' },
+  listening: { label: '倾听', caption: '正在听你说…' },
+  thinking:  { label: '思考', caption: '让我想想…' },
+  talking:   { label: '回应', caption: '正在回复…' },
+  happy:     { label: '开心', caption: '被你说得开心起来了' },
+  curious:   { label: '好奇', caption: '想多了解你一点' },
+  empathy:   { label: '共情', caption: '我懂,慢慢来' },
+  focused:   { label: '认真', caption: '一起把这件事理顺' },
+};
+
+function faceSvg(emotion) {
+  // 眼睛:圆形(会眨眼)或弯弯笑眼
+  const roundEyes = (dx = 0, dy = 0) => `
+    <circle class="eye" cx="${82 + dx}" cy="${96 + dy}" r="7" fill="#3a2c14"/>
+    <circle class="eye" cx="${138 + dx}" cy="${96 + dy}" r="7" fill="#3a2c14"/>`;
+  const arcEyes = `
+    <path d="M72 99 Q82 87 92 99" stroke="#3a2c14" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M128 99 Q138 87 148 99" stroke="#3a2c14" stroke-width="5" fill="none" stroke-linecap="round"/>`;
+  // 眉毛
+  const brows = {
+    none: '',
+    curious: `
+      <path d="M70 76 Q82 68 94 74" stroke="#8a6a30" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M126 72 Q138 64 150 72" stroke="#8a6a30" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+    empathy: `
+      <path d="M70 78 Q82 74 94 80" stroke="#8a6a30" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M126 80 Q138 74 150 78" stroke="#8a6a30" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+    focused: `
+      <path d="M70 78 H94" stroke="#8a6a30" stroke-width="4" stroke-linecap="round"/>
+      <path d="M126 78 H150" stroke="#8a6a30" stroke-width="4" stroke-linecap="round"/>`,
+  };
+  // 嘴巴
+  const mouths = {
+    gentle:    '<path d="M84 130 Q110 148 136 130" stroke="#3a2c14" stroke-width="5" fill="none" stroke-linecap="round"/>',
+    listening: '<path d="M95 132 Q110 144 125 132" stroke="#3a2c14" stroke-width="5" fill="none" stroke-linecap="round"/>',
+    thinking:  '<ellipse cx="114" cy="138" rx="6" ry="7" fill="#3a2c14"/>',
+    talking:   '<path d="M92 130 Q110 152 128 130 Q110 138 92 130" fill="#3a2c14"/>',
+    happy:     '<path d="M80 126 Q110 158 140 126 Q110 138 80 126" fill="#3a2c14"/>',
+    curious:   '<circle cx="110" cy="137" r="7" fill="#3a2c14"/>',
+    empathy:   '<path d="M90 138 Q110 146 130 138" stroke="#3a2c14" stroke-width="5" fill="none" stroke-linecap="round"/>',
+    focused:   '<path d="M92 137 H128" stroke="#3a2c14" stroke-width="5" stroke-linecap="round"/>',
+  };
+  const conf = {
+    gentle:    { eyes: roundEyes(),    brow: 'none',    mouth: mouths.gentle },
+    listening: { eyes: roundEyes(),    brow: 'none',    mouth: mouths.listening },
+    thinking:  { eyes: roundEyes(-4, -6), brow: 'none', mouth: mouths.thinking },
+    talking:   { eyes: roundEyes(),    brow: 'none',    mouth: mouths.talking },
+    happy:     { eyes: arcEyes,        brow: 'none',    mouth: mouths.happy },
+    curious:   { eyes: roundEyes(),    brow: 'curious', mouth: mouths.curious },
+    empathy:   { eyes: roundEyes(),    brow: 'empathy', mouth: mouths.empathy },
+    focused:   { eyes: roundEyes(),    brow: 'focused', mouth: mouths.focused },
+  }[emotion] || { eyes: roundEyes(), brow: 'none', mouth: mouths.gentle };
+
+  return `
+  <svg viewBox="0 0 220 220">
+    <defs>
+      <radialGradient id="faceGrad" cx="35%" cy="30%">
+        <stop offset="0%" stop-color="#f5d48c"/>
+        <stop offset="70%" stop-color="#d4a24e"/>
+        <stop offset="100%" stop-color="#b8873c"/>
+      </radialGradient>
+    </defs>
+    <circle cx="110" cy="110" r="86" fill="rgba(212,162,78,.12)"/>
+    <circle cx="110" cy="110" r="76" fill="url(#faceGrad)"/>
+    <circle cx="72" cy="116" r="10" fill="#e8976b" opacity=".30"/>
+    <circle cx="148" cy="116" r="10" fill="#e8976b" opacity=".30"/>
+    ${brows[conf.brow]}
+    ${conf.eyes}
+    ${conf.mouth}
+  </svg>`;
+}
+
+function setFace(emotion, captionOverride) {
+  const meta = EMOTIONS[emotion] || EMOTIONS.gentle;
+  const wrap = document.getElementById('face-wrap');
+  wrap.innerHTML = faceSvg(emotion);
+  wrap.classList.remove('face-pop');
+  void wrap.offsetWidth;  // 重置动画
+  wrap.classList.add('face-pop');
+  document.getElementById('face-label').textContent = meta.label;
+  document.getElementById('face-caption').textContent = captionOverride || meta.caption;
+}
+
+// 从回复内容推断情绪
+function inferEmotion(text) {
+  if (/哈哈|😄|😊|👍|真好|太棒|很棒|恭喜|不错|漂亮|开心|好消息|完成了/.test(text)) return 'happy';
+  if (/抱歉|遗憾|不容易|辛苦了|难过|委屈|压力|理解你|抱抱|别急|慢慢来/.test(text)) return 'empathy';
+  if (/建议|可以试试|步骤|方案|计划|首先|第一步|接下来|帮你/.test(text)) return 'focused';
+  if (/\?|？|你觉得|你怎么|为什么|想不想|愿意说说/.test(text)) return 'curious';
+  return 'gentle';
+}
+
+// ---------- 发送与流式接收 ----------
+async function send(text) {
+  const message = (text ?? inputEl.value).trim();
+  if (!message || busy) return;
+  busy = true; sendBtn.disabled = true;
+  inputEl.value = ''; autoGrow();
+  addMsg('user', message);
+  setFace('listening');
+  const bubble = addTyping();
+  let acc = '';
+  let gotFirst = false;
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    });
+    setFace('thinking');
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx); buf = buf.slice(idx + 1);
+        if (!line.startsWith('data: ')) continue;
+        const payload = line.slice(6);
+        if (payload === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(payload);
+          if (obj.error) { acc += '\n⚠ ' + obj.error; }
+          else if (obj.text) { acc += obj.text; }
+          if (!gotFirst && acc) { gotFirst = true; setFace('talking'); }
+          bubble.innerHTML = renderMarkdown(acc);
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        } catch (e) { /* 忽略半行 */ }
+      }
+    }
+  } catch (e) {
+    acc += '\n⚠ 连接失败:' + e.message;
+  }
+  bubble.classList.remove('cursor');
+  bubble.innerHTML = renderMarkdown(acc || '(空回复)');
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  setFace(inferEmotion(acc));
+  busy = false; sendBtn.disabled = false;
+  inputEl.focus();
+  if (editingId === null) refreshMemories();
+}
+function quick(cmd) { send(cmd); }
+
+async function exportArchive() {
+  const res = await fetch('/api/export', { method: 'POST' });
+  const data = await res.json();
+  addMsg('assistant', `档案已导出:\n${data.path}\n\n这些数据永远属于你,建议备份到多个地方。`);
+}
+
+// ---------- 右栏 ----------
+function toggleRight() {
+  const rp = document.getElementById('right-pane');
+  const btn = document.getElementById('btn-side');
+  rp.classList.toggle('open');
+  btn.classList.toggle('active', rp.classList.contains('open'));
+  if (rp.classList.contains('open')) refreshMemories();
+}
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('tab-arch').classList.toggle('active', tab === 'arch');
+  document.getElementById('tab-evo').classList.toggle('active', tab === 'evo');
+  document.getElementById('btn-add').style.display = tab === 'arch' ? '' : 'none';
+  refreshMemories();
+}
+async function refreshMemories() {
+  const body = document.getElementById('mem-body');
+  if (currentTab === 'arch') {
+    const [profile, memories] = await Promise.all([
+      fetch('/api/profile').then(r => r.json()),
+      fetch('/api/memories').then(r => r.json()),
+    ]);
+    memCache = memories;
+    let html = `<div class="stat-row"><div class="stat"><b>${profile.total}</b>记忆总条数</div>`;
+    for (const d of profile.by_dimension) {
+      html += `<div class="stat"><b>${d.count}</b>${d.name}</div>`;
+    }
+    html += '</div>';
+    if (editingId === 'new') html += memForm(null);
+    if (!memories.length && editingId !== 'new') {
+      html += '<div class="empty">记忆还是空白。<br>多聊聊,或点「开始访谈」。</div>';
+    } else {
+      html += memories.map(memCard).join('');
+    }
+    body.innerHTML = html;
+  } else {
+    const data = await fetch('/api/evolution_log').then(r => r.json());
+    if (!data.lines.length) {
+      body.innerHTML = '<div class="empty">还没有进化记录。</div>';
+    } else {
+      body.innerHTML = data.lines.map(l => `<div class="evo-line">${escapeHtml(l.replace(/^- /, ''))}</div>`).join('');
+    }
+  }
+}
+const DIMS = { fact: '事实', preference: '偏好', value: '价值观', emotion: '情感', plan: '计划', style: '风格', solution: '经验', photo: '照片', other: '其他' };
+function dimName(key) { return DIMS[key] || key; }
+function srcName(s) { return s === 'interview' ? '访谈' : s === 'daily' ? '日常沉淀' : s === 'manual' ? '手动记录' : s; }
+
+// ---------- 记忆编辑 ----------
+let memCache = [];
+let editingId = null;  // null | 'new' | 数字 id
+
+function memCard(m) {
+  if (editingId === m.id) return memForm(m);
+  const flag = m.inheritable ? '' : ' · 仅本人可见';
+  return `<div class="mem-item">
+    <div class="mem-actions">
+      <button onclick="startEdit(${m.id})" title="修改这条记忆">✎</button>
+      <button onclick="delMem(${m.id})" title="删除这条记忆">🗑</button>
+    </div>
+    <span class="tag">${dimName(m.dimension)}</span>${escapeHtml(m.content)}
+    <div class="meta">${srcName(m.source)} · ${m.ts}${flag}</div>
+  </div>`;
+}
+function memForm(m) {
+  const idArg = m ? m.id : "'new'";
+  return `<div class="mem-item editing">
+    <textarea id="edit-content" placeholder="用第三人称写,如「用户喜欢清晨工作」">${escapeHtml(m ? m.content : '')}</textarea>
+    <div class="edit-row">
+      <select id="edit-dim">${Object.entries(DIMS).map(([k, v]) => `<option value="${k}"${m && m.dimension === k ? ' selected' : ''}>${v}</option>`).join('')}</select>
+      <label class="edit-inherit"><input id="edit-inherit" type="checkbox"${!m || m.inheritable ? ' checked' : ''}> 可传承</label>
+    </div>
+    <div class="edit-row end">
+      <button class="btn-save" onclick="saveMem(${idArg})">保存</button>
+      <button class="btn-cancel" onclick="cancelEdit()">取消</button>
+    </div>
+  </div>`;
+}
+function startEdit(id) { editingId = id; refreshMemories(); }
+function cancelEdit() { editingId = null; refreshMemories(); }
+async function saveMem(id) {
+  const content = document.getElementById('edit-content').value.trim();
+  if (!content) { alert('内容不能为空'); return; }
+  const body = {
+    content,
+    dimension: document.getElementById('edit-dim').value,
+    inheritable: document.getElementById('edit-inherit').checked ? 1 : 0,
+  };
+  const isNew = id === 'new';
+  const res = await fetch(isNew ? '/api/memories' : '/api/memories/' + id, {
+    method: isNew ? 'POST' : 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) { alert('保存失败:' + res.status); return; }
+  editingId = null;
+  await refreshMemories();
+}
+async function delMem(id) {
+  if (!confirm('确定删除这条记忆?\n删除后它不再参与对话,原始记录仍保留在本地。')) return;
+  await fetch('/api/memories/' + id, { method: 'DELETE' });
+  await refreshMemories();
+}
+
+// ---------- 输入框 ----------
+function autoGrow() {
+  inputEl.style.height = 'auto';
+  inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + 'px';
+}
+inputEl.addEventListener('input', autoGrow);
+inputEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+});
+
+// ---------- 家庭视图:查看其他实例(只读) ----------
+function instLabel(name) { return PEER_LABELS[name] || name; }
+
+async function initInstances() {
+  try {
+    INST = await fetch('/api/instances').then(r => r.json());
+  } catch (e) { return; }
+  if (!INST.peers || !INST.peers.length) return;  // 无家庭视图:不显示页签
+  const bar = document.getElementById('inst-tabs');
+  bar.style.display = '';
+  bar.innerHTML =
+    `<button id="inst-tab-${INST.self}" class="active" onclick="switchInstance('${INST.self}')">💬 我</button>` +
+    INST.peers.map(p =>
+      `<button id="inst-tab-${p}" onclick="switchInstance('${p}')">👀 ${instLabel(p)}</button>`
+    ).join('');
+}
+
+function switchInstance(name) {
+  if (name === view) return;
+  view = name;
+  document.querySelectorAll('#inst-tabs button').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById('inst-tab-' + name);
+  if (btn) btn.classList.add('active');
+  editingId = null;
+  if (name === INST.self) enterMyView();
+  else enterPeerView(name);
+}
+
+function enterMyView() {
+  document.getElementById('quick').style.display = '';
+  document.getElementById('input-bar').style.display = '';
+  document.getElementById('peer-bar').style.display = 'none';
+  document.getElementById('memory-panel').classList.remove('readonly');
+  messagesEl.innerHTML = '';
+  oldestId = null;
+  setFace('gentle');
+  refreshMemories();
+  loadHistory().then(has => {
+    if (!has) addMsg('assistant', '我在。今天想聊点什么?也可以问我问题、让我帮你出主意。\n\n想让我更系统地认识你,就点「开始访谈」。');
+  });
+}
+
+function enterPeerView(name) {
+  peerName = name;
+  document.getElementById('quick').style.display = 'none';
+  document.getElementById('input-bar').style.display = 'none';
+  document.getElementById('peer-bar').style.display = '';
+  document.getElementById('memory-panel').classList.add('readonly');
+  messagesEl.innerHTML = '';
+  oldestPeerId = null;
+  newestPeerId = 0;
+  setFace('gentle', '只读 · 这是她的记录');
+  refreshPeerAll();
+}
+
+function peerNode(r) {
+  const msg = document.createElement('div');
+  msg.className = 'msg ' + r.role;
+  const html = r.role === 'assistant' ? renderMarkdown(r.content) : renderText(r.content);
+  const avatar = r.role === 'user' ? '她' : '∞';
+  const meta = escapeHtml(`${channelName(r.session_id)} · ${r.ts}`);
+  msg.innerHTML = `<div class="avatar">${avatar}</div>
+    <div class="msg-body"><div class="bubble">${html}</div><div class="msg-meta">${meta}</div></div>`;
+  return msg;
+}
+
+async function refreshPeerAll() {
+  await Promise.all([loadPeerHistory(), loadPeerProfile()]);
+}
+
+async function loadPeerHistory() {
+  const data = await fetch(`/api/peer/history?instance=${peerName}&limit=100`).then(r => r.json());
+  messagesEl.innerHTML = '';
+  if (!data.rows.length) {
+    messagesEl.innerHTML = '<div class="empty">她还没有开始聊天。<br>她说过第一句话后,这里会自动出现。</div>';
+    return;
+  }
+  const btn = document.createElement('button');
+  btn.id = 'load-more';
+  btn.textContent = '↑ 加载更早的对话';
+  btn.onclick = loadMorePeer;
+  btn.style.display = data.has_more ? '' : 'none';
+  messagesEl.appendChild(btn);
+  for (const r of data.rows) messagesEl.appendChild(peerNode(r));
+  oldestPeerId = data.rows[0].id;
+  newestPeerId = data.rows[data.rows.length - 1].id;
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+async function loadMorePeer() {
+  const btn = document.getElementById('load-more');
+  if (!btn || oldestPeerId === null) return;
+  btn.disabled = true; btn.textContent = '加载中…';
+  const data = await fetch(`/api/peer/history?instance=${peerName}&limit=100&before=${oldestPeerId}`).then(r => r.json());
+  const frag = document.createDocumentFragment();
+  for (const r of data.rows) frag.appendChild(peerNode(r));
+  btn.after(frag);
+  oldestPeerId = data.rows[0].id;
+  btn.style.display = data.has_more ? '' : 'none';
+  btn.disabled = false; btn.textContent = '↑ 加载更早的对话';
+}
+
+async function pollPeer() {
+  try {
+    const data = await fetch(`/api/peer/history?instance=${peerName}&limit=100&after=${newestPeerId}`).then(r => r.json());
+    if (!data.rows.length) return;
+    const empty = messagesEl.querySelector('.empty');
+    if (empty) empty.remove();
+    for (const r of data.rows) messagesEl.appendChild(peerNode(r));
+    newestPeerId = data.rows[data.rows.length - 1].id;
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    loadPeerProfile();
+  } catch (e) { /* 忽略,下一轮重试 */ }
+}
+
+function memCardReadonly(m) {
+  return `<div class="mem-item">
+    <span class="tag">${dimName(m.dimension)}</span>${escapeHtml(m.content)}
+    <div class="meta">${srcName(m.source)} · ${m.ts}</div>
+  </div>`;
+}
+
+async function loadPeerProfile() {
+  const body = document.getElementById('mem-body');
+  try {
+    const p = await fetch(`/api/peer/profile?instance=${peerName}`).then(r => r.json());
+    let html = `<div class="stat-row">
+      <div class="stat"><b>${p.messages}</b>对话消息数</div>
+      <div class="stat"><b>${p.total}</b>记忆总条数</div>`;
+    for (const d of p.by_dimension) {
+      html += `<div class="stat"><b>${d.count}</b>${d.name}</div>`;
+    }
+    html += '</div>';
+    if (p.core_profile) {
+      html += `<div class="mem-item"><span class="tag">核心画像</span>${escapeHtml(p.core_profile)}</div>`;
+    }
+    html += p.recent.length
+      ? p.recent.map(memCardReadonly).join('')
+      : '<div class="empty">她的记忆还是空白。</div>';
+    body.innerHTML = html;
+  } catch (e) {
+    body.innerHTML = '<div class="empty">读取失败,稍后再试。</div>';
+  }
+}
+
+// ---------- 初始化 ----------
+if (window.innerWidth > 960) document.getElementById('right-pane').classList.add('open');
+setFace('gentle');
+refreshMemories();
+loadHistory().then(has => {
+  if (!has) addMsg('assistant', '我在。今天想聊点什么?也可以问我问题、让我帮你出主意。\n\n想让我更系统地认识你,就点「开始访谈」。');
+});
+initInstances();
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  if (view === INST.self) pollSelf();
+  else if (peerName) pollPeer();
+}, 10000);
+</script>
+</body>
+</html>

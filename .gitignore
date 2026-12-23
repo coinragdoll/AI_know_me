@@ -1,0 +1,21 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+data/
+logs/
+_tmp_*
+_crash*
+_pwtest*
+_wifeweb*
+_trace_events.txt
+search_output/
+
+# 视频渲染产物与依赖
+video/node_modules/
+video/out/
+video/assets/frames/
+video/assets/audio/
+video/assets/timeline.json
