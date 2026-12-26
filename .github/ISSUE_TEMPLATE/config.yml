@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（请私密上报）
+    url: https://github.com/coinragdoll/AI_know_me/security/advisories/new
+    about: 请勿在公开 Issue 披露漏洞细节，按 SECURITY.md 私密上报。
+  - name: 使用问题 / 讨论
+    url: https://github.com/coinragdoll/AI_know_me/discussions
+    about: 安装、配置、用法类问题欢迎到 Discussions 交流（若已开启）。
