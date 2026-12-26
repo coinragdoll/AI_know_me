@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS memories(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   content TEXT NOT NULL,           -- 第三人称描述,如"用户害怕当众发言"
   dimension TEXT NOT NULL DEFAULT 'other',  -- fact/preference/value/emotion/plan/style/other
-  source TEXT NOT NULL DEFAULT 'daily',     -- daily(日常沉淀) / interview(访谈) / manual / consolidate(夜间固化) / family_relay(家人转述中继)
+  source TEXT NOT NULL DEFAULT 'daily',     -- daily(日常沉淀) / interview(访谈) / manual / consolidate(夜间固化) / family_relay(家人转述中继) / group_chat(群聊蒸馏)
   emotion TEXT NOT NULL DEFAULT '',         -- 情绪色彩
   confidence REAL NOT NULL DEFAULT 0.8,     -- 置信度 0~1
   inheritable INTEGER NOT NULL DEFAULT 1,   -- F5.2 隐私分级:1=可传承 0=仅本人可见
@@ -107,6 +107,24 @@ CREATE TABLE IF NOT EXISTS contacts(
   user_id TEXT NOT NULL,
   ts TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
+
+-- 群聊消息暂存:群消息先原样落这里(无论机器人接不接话),后台批量蒸馏进主人档案。
+-- 不逐条调 LLM,活跃群也能把"群里说过的事"沉淀下来而不烧调用量。
+-- message_id 唯一:飞书事件重推时 INSERT OR IGNORE 直接跳过。
+CREATE TABLE IF NOT EXISTS group_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  message_id TEXT NOT NULL UNIQUE,
+  sender_name TEXT NOT NULL DEFAULT '',
+  sender_open_id TEXT NOT NULL DEFAULT '',
+  sender_union_id TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  state INTEGER NOT NULL DEFAULT 0,   -- 0=待蒸馏 / 1=已蒸馏 / 2=蒸馏中(已被某个进程认领)
+  ts TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_group_messages_state
+  ON group_messages(state, chat_id, id);
 """
 
 

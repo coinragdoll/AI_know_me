@@ -33,8 +33,8 @@ from lark_oapi.api.cardkit.v1 import (
     UpdateCardRequestBody,
 )
 from lark_oapi.api.im.v1 import (
-    CreateMessageRequest,
-    CreateMessageRequestBody,
+    ReplyMessageRequest,
+    ReplyMessageRequestBody,
 )
 
 log = logging.getLogger("feishu.card")
@@ -90,7 +90,7 @@ class StreamCardSender:
     def finish(self, tail: str = "", voice_button: bool = False) -> List[str]:
         """收尾:tail(旁白/中断说明)并入正文,最后一张卡挂按钮定稿。"""
         if tail:
-            self._raw += tail
+            self._raw += f"\n\n{tail}" if self._raw.strip() else tail
         if not self.broken:
             self._maybe_cut()
             if self._card_id is None:
@@ -140,10 +140,10 @@ class StreamCardSender:
                 raise RuntimeError(f"建卡失败 code={resp.code} msg={resp.msg}")
             card_id = resp.data.card_id
             send = self.api.im.v1.message.reply(
-                CreateMessageRequest.builder()
+                ReplyMessageRequest.builder()
                 .message_id(self.message_id)
                 .request_body(
-                    CreateMessageRequestBody.builder()
+                    ReplyMessageRequestBody.builder()
                     .msg_type("interactive")
                     .content(json.dumps({"type": "card", "data": {"card_id": card_id}}))
                     .build()

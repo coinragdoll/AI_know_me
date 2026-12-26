@@ -19,7 +19,7 @@
 """
 import json
 import logging
-from datetime import date
+from datetime import date, datetime
 
 import numpy as np
 
@@ -37,6 +37,7 @@ log = logging.getLogger("consolidate")
 RECENT_TURN_THRESHOLD = 10
 QUIET_DAYS_LIMIT = 10
 STATE_FILE = DATA_DIR / "consolidate_state.json"
+RUNS_FILE = DATA_DIR / "consolidation_runs.jsonl"
 
 MERGE_SIM_THRESHOLD = 0.88  # 视为"同一件事"的相似度门槛
 MERGE_CLUSTER_MAX = 4       # 单组最多合并条数,控制提示词长度
@@ -96,7 +97,24 @@ SOLUTION_DISTILL_PROMPT = """下面是用户积累的"问题→方案"经验卡�
 {cards}"""
 
 
-def run_consolidation() -> str:
+def _record_run(mode: str, reason: str, stats: dict, report: list[str]) -> None:
+    """固化运行留痕:供使用看板展示最近的梳理过程(纯文本 JSONL,可读可删)。"""
+    entry = {
+        "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "mode": mode,
+        "reason": reason,
+        "stats": stats,
+        "report": report,
+    }
+    try:
+        RUNS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(RUNS_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        log.exception("固化运行记录写入失败")
+
+
+def run_consolidation(mode: str = "manual", reason: str = "") -> str:
     """执行一次完整的睡眠固化,返回人类可读的报告。"""
     llm = LLMAdapter()
     db = Database()
@@ -104,56 +122,70 @@ def run_consolidation() -> str:
     retriever = MemoryRetriever(db)
 
     report = ["睡眠固化完成:"]
+    stats: dict = {}
 
     # 1. 潜伏盘点
     latent = store.latent_count()
+    stats["latent"] = latent
     report.append(f"- 潜伏记忆:{latent} 条(已淡出日常注入,未删除)")
 
     # 2. 合并同类项
     try:
         merged = _merge_similar(llm, db, store, retriever)
+        stats["merged"] = merged
         report.append(f"- 合并同类项:{merged} 组")
     except Exception:
         log.exception("合并同类项失败")
+        stats["merged"] = None
         report.append("- 合并同类项:失败(见日志)")
 
     # 3. 蒸馏情景 → 语义
     try:
         distilled = _distill_episodes(llm, db, store)
+        stats["distilled"] = distilled
         report.append(f"- 蒸馏情景记忆:新增 {distilled} 条语义记忆")
     except Exception:
         log.exception("蒸馏情景失败")
+        stats["distilled"] = None
         report.append("- 蒸馏情景:失败(见日志)")
 
     # 3.5 经验蒸馏:同类方案卡 → 通用解决套路
     try:
         distilled_sol = _distill_solutions(llm, db, store, retriever)
+        stats["distilled_solutions"] = distilled_sol
         report.append(f"- 经验蒸馏:新增 {distilled_sol} 条通用套路")
     except Exception:
         log.exception("经验蒸馏失败")
+        stats["distilled_solutions"] = None
         report.append("- 经验蒸馏:失败(见日志)")
 
     # 4. 矛盾裁决
     try:
         resolved = _resolve_conflicts(llm, db)
+        stats["conflicts_resolved"] = resolved
         report.append(f"- 矛盾裁决:处理 {resolved} 对")
     except Exception:
         log.exception("矛盾裁决失败")
+        stats["conflicts_resolved"] = None
         report.append("- 矛盾裁决:失败(见日志)")
 
     # 5. 画像重建
     try:
         if _should_rebuild_profile(db):
             profile = generate_profile(llm, db)
+            stats["profile"] = "rebuilt" if profile else "failed"
             report.append("- 核心画像:已重建" if profile else "- 核心画像:重建失败")
         else:
+            stats["profile"] = "skipped"
             report.append("- 核心画像:无需重建")
     except Exception:
         log.exception("画像重建失败")
+        stats["profile"] = "failed"
         report.append("- 核心画像:失败(见日志)")
 
     summary = "\n".join(report)
     log.info("\n%s", summary)
+    _record_run(mode, reason, stats, report)
     return summary
 
 
@@ -200,7 +232,7 @@ def run_consolidation_auto() -> str:
         log.info(msg)
         return msg
 
-    summary = run_consolidation()
+    summary = run_consolidation(mode="auto", reason=reason)
     _save_state(
         {"last_run": today, "last_reason": reason, "pending_since": None}
     )

@@ -33,6 +33,7 @@ from assistant.config import (
 from assistant.core.extraction import (
     deduplicate_candidates,
     extract_family_memories,
+    extract_group_memories,
     extract_memories,
     extract_solutions,
     reconsolidate_feedback,
@@ -461,11 +462,12 @@ def _time_rules_part(prev_summary: str = "") -> str:
 SYSTEM_PROMPT = _load_prompt(_PERSONA_FILE, _DEFAULT_SYSTEM_PROMPT)
 FAMILY_PROMPT = _load_prompt(_FAMILY_PERSONA_FILE, _DEFAULT_FAMILY_PROMPT)
 
-# 工具调用限制:单轮对话最多连续调用 N 次工具,防止失控
-# 2026-10 时延优化:2→1。实测工具轮每次多 15~25s(搜索结果回填+重新 prefill),
-# 且绝大多数场景一轮工具就够。需要两轮的场景(如搜索后还要 fetch_url)由模型
-# 在收尾轮用已有信息回答,或用户追问时再触发。
-MAX_TOOL_ROUNDS = 1
+# 工具调用限制:单轮对话最多连续调用 N 次工具,防止失控。
+# 2026-10 为压时延曾 2→1,但手机/车型这类多主体对比常需要两批搜索:
+# 收尾轮模型仍想再搜时,旧代码会丢调用、只剩空正文(2026-12-05 事故,
+# 现由收尾强制作答兜底)。给回 2 轮让这类问题搜得完整;每多一轮约多
+# 15~25s,普通问题模型一轮就收,不受影响。
+MAX_TOOL_ROUNDS = 2
 
 # fetch_url 抓取网页正文的截断上限(字符)
 MAX_FETCH_CHARS = 12000
@@ -489,8 +491,39 @@ TRUNCATED_NOTICE = "\n\n（这条太长，写到长度上限停住了。回一�
 # 工具调用请求本身被切断时给用户的说明：不能静默丢掉，否则看起来像没反应
 TOOL_TRUNCATED_NOTICE = "\n\n（刚才那一步没发出去：请求写到长度上限被切断了。你再跟我说一声，我重做一次。）"
 
+# 工具轮结束、模型仍在请求工具（收尾轮没有工具可用）时的强制收尾指令。
+# 不加这一句时 qwen4-max 会继续输出 tool_calls、正文为空，用户侧表现为
+# "只看到正在联网查证，然后没有回复"（2026-12-05 手机对比问题实际事故）。
+FORCED_ANSWER_PROMPT = (
+    "（工具轮次已结束，不能再请求工具。请只基于上面已有的信息直接回答用户的问题；"
+    "查不到的部分如实说明，不要再请求工具，也不要输出空回复。）"
+)
+
+# 强制收尾后仍一个字都没有：给用户留一句可操作的话，不能静默结束。
+EMPTY_REPLY_NOTICE = "\n\n（这轮我没能生成回复。你再说一遍，我重新回答。）"
+
 # 跨实例中继消费轮询间隔(秒):主动转达要求较快送达,只做文件存在性检查,开销可忽略
 RELAY_POLL_SECONDS = 30
+
+# 群消息批量蒸馏:群消息先落库,后台攒批后统一提炼进主人档案。
+# 逐条调 LLM 在活跃群里调用量太大;攒够 GROUP_DISTILL_BATCH 条,
+# 或最早一条已等超过 GROUP_DISTILL_MAX_AGE_MIN 分钟,就处理这一批。
+GROUP_DISTILL_BATCH = 4
+# 单批上限压到 4 条:端点对后台长请求响应不稳定,批次越小越容易在超时前跑完,
+# 失败重试的代价也低。轮询间隔相应缩短,积压消化速度靠轮次而非单批体量。
+GROUP_DISTILL_MAX_ROWS = 4
+GROUP_DISTILL_MAX_AGE_MIN = 10
+GROUP_DISTILL_POLL_SECONDS = 20
+GROUP_DISTILL_LLM_TIMEOUT = 180
+
+
+def _group_batch_stale(ts: str, max_age_min: int) -> bool:
+    """最早一条待蒸馏消息是否已等够久;解析不了按已过期处理,尽快消化。"""
+    try:
+        oldest = datetime.strptime(str(ts)[:19], "%Y-%m-%d %H:%M:%S")
+    except (ValueError, TypeError):
+        return True
+    return (datetime.now() - oldest).total_seconds() >= max_age_min * 60
 
 # 命令触发词
 CMD_START_INTERVIEW = {"开始访谈", "访谈", "继续访谈", "/interview"}
@@ -537,6 +570,9 @@ class AssistantCore:
         threading.Thread(target=self._retriever.embed_all_pending, daemon=True).start()
         # 跨实例记忆中继消费:其他实例投递来的候选记忆,走本实例完整入库管线
         threading.Thread(target=self._consume_relay_loop, daemon=True).start()
+        # 群聊消息蒸馏:群消息先落库,后台攒批提炼进主人档案(没接话的发言也不丢)
+        self._group_reclaimed = False
+        threading.Thread(target=self._consume_group_messages_loop, daemon=True).start()
         # 会话历史:session_id -> messages。启动时从 DB 恢复最近上下文,
         # 长期记忆由档案系统承担。每条消息带 _ts(发生时间),供时间标签、
         # 断层判定与权威时间块使用;发给模型前由 _clean_msg 摘掉。
@@ -763,6 +799,7 @@ class AssistantCore:
         tools = self._get_tools()
 
         all_chunks: List[str] = []  # 累积所有轮次的文本,确保不丢失
+        stopped_on_tools = False  # 收尾轮模型还在请求工具(工具已不可用)
         # 工具循环:模型要求调工具→执行→回填结果→继续生成,最多 N 轮
         for round_no in range(MAX_TOOL_ROUNDS + 1):
             content_buf: List[str] = []
@@ -782,9 +819,8 @@ class AssistantCore:
                     content_buf.append(delta.content)
                     yield delta.content
                 for tc in delta.tool_calls or []:
-                    # 收尾轮忽略工具调用,由下方强制补一句收尾
-                    if round_tools is None:
-                        continue
+                    # 收尾轮也照记:没有工具可用,但"还在请求工具"说明这一轮
+                    # 正文很可能是空的,循环结束后要据此强制补一次作答。
                     acc = tool_calls.setdefault(
                         tc.index, {"id": "", "name": "", "arguments": ""}
                     )
@@ -818,33 +854,10 @@ class AssistantCore:
             )
             if not tool_calls:
                 break
-            if round_no == MAX_TOOL_ROUNDS:
-                # 工具轮次耗尽但模型仍在请求工具:强制补一句收尾。
-                # 此时上下文里已经塞了几轮搜索结果,时间块被推远了,
-                # 而收尾轮正是"最终回答"的生成点——重新贴一份。
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            "（你刚才请求了工具调用，但已达到工具使用上限。"
-                            "请基于已有信息直接回答，不要再请求工具。）"
-                            + self._time_block(datetime.now(), window_src)
-                        ),
-                    }
-                )
-                yield "\n\n"
-                close_buf: List[str] = []
-                stream = self.llm.stream_raw(messages, tools=None)
-                for delta in stream:
-                    if delta.content:
-                        close_buf.append(delta.content)
-                        yield delta.content
-                all_chunks.extend(close_buf)
-                # 收尾轮就是最终回答,它被截断同样要续写,不能只补一句提示
-                yield from self._continue_if_truncated(
-                    messages, close_buf, all_chunks,
-                    stream.finish_reason == "length",
-                )
+            if round_tools is None:
+                # 工具不可用(收尾轮,或本轮搜索失败已降级):这些调用不执行,
+                # 也不再单独发一轮;交给循环结束后的强制收尾统一补正文。
+                stopped_on_tools = True
                 break
             # 把助手的工具调用请求追加进上下文
             messages.append(
@@ -883,8 +896,44 @@ class AssistantCore:
                     }
                 )
             yield "\n\n"
+        # 收尾轮一个字正文都没有(常见于模型还在请求工具、或纯思考空响应):
+        # 通道层会把"正在联网查证"的工具旁白当成本轮有产出,用户侧就是
+        # 问了不回复(2026-12-05 手机对比问题实际事故)。这里强制再要一次
+        # 回答;给用户的提示必须直接、可操作,不能静默结束。
+        if not "".join(content_buf).strip():
+            log.warning(
+                "模型未产出正文(收尾轮仍在请求工具=%s),强制收尾作答",
+                stopped_on_tools,
+            )
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        FORCED_ANSWER_PROMPT
+                        + self._time_block(datetime.now(), window_src)
+                    ),
+                }
+            )
+            yield "\n\n"
+            close_buf: List[str] = []
+            try:
+                close_stream = self.llm.stream_raw(messages, tools=None)
+                for delta in close_stream:
+                    if delta.content:
+                        close_buf.append(delta.content)
+                        yield delta.content
+                all_chunks.extend(close_buf)
+                yield from self._continue_if_truncated(
+                    messages, close_buf, all_chunks,
+                    close_stream.finish_reason == "length",
+                )
+            except Exception:
+                log.exception("强制收尾作答失败")
+            if not "".join(close_buf).strip():
+                all_chunks.append(EMPTY_REPLY_NOTICE)
+                yield EMPTY_REPLY_NOTICE
         # 续写轮用尽仍被截断:明确告知用户话没说完、怎么接着要,而不是静默半句
-        if getattr(self, "_reply_truncated", False) and not tool_calls:
+        if getattr(self, "_reply_truncated", False) and "".join(all_chunks).strip():
             all_chunks.append(TRUNCATED_NOTICE)
             yield TRUNCATED_NOTICE
         reply = "".join(all_chunks)
@@ -1982,6 +2031,146 @@ class AssistantCore:
                 entry["speaker"]["name"],
             )
 
+    # ---------- 群聊消息蒸馏 ----------
+
+    def _reclaim_stuck_group_messages(self):
+        """启动时把上次进程崩溃卡在"蒸馏中"的消息放回待蒸馏。"""
+        try:
+            self.db.execute("UPDATE group_messages SET state = 0 WHERE state = 2")
+        except Exception:
+            log.exception("回收群消息蒸馏状态失败")
+
+    def _consume_group_messages_loop(self):
+        """周期性把暂存的群消息批量蒸馏进主人档案。"""
+        while True:
+            try:
+                self._distill_group_messages_once()
+            except Exception:
+                log.exception("群消息蒸馏失败")
+            time.sleep(GROUP_DISTILL_POLL_SECONDS)
+
+    def _distill_group_messages_once(self):
+        """按群聚合待蒸馏消息,攒够批量或等够久就提炼一次。
+
+        进程级文件锁保证同一实例同一时刻只有一个进程在蒸馏:飞书与 web
+        两个进程共用一个库,并发不只抢同一批,还会一起打满后台模型配额。
+        锁内先回收上次崩溃卡在"蒸馏中"的消息(此时不存在别的处理者,回滚安全)。
+        """
+        lock = self._acquire_distill_lock()
+        if lock is None:
+            return
+        try:
+            if not self._group_reclaimed:
+                self._reclaim_stuck_group_messages()
+                self._group_reclaimed = True
+            self._distill_group_rows_once()
+        finally:
+            self._release_distill_lock(lock)
+
+    def _acquire_distill_lock(self):
+        """尝试拿群蒸馏的跨进程锁;返回锁句柄,None 表示别的进程在处理。"""
+        try:
+            import msvcrt
+        except ImportError:
+            return True
+        path = DATA_DIR / ".group_distill.lock"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(path, "a+b")
+        try:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            return handle
+        except OSError:
+            handle.close()
+            return None
+
+    @staticmethod
+    def _release_distill_lock(lock) -> None:
+        if not lock or lock is True:
+            return
+        try:
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+        finally:
+            lock.close()
+
+    def _distill_group_rows_once(self):
+        rows = self.db.query(
+            "SELECT id, chat_id, sender_name, sender_open_id, sender_union_id,"
+            " content, ts FROM group_messages WHERE state = 0"
+            " ORDER BY id ASC LIMIT ?",
+            (GROUP_DISTILL_MAX_ROWS * 4,),
+        )
+        if not rows:
+            return
+        by_chat: Dict[str, list] = {}
+        for row in rows:
+            by_chat.setdefault(row["chat_id"], []).append(row)
+        for chat_id, batch in by_chat.items():
+            batch = batch[:GROUP_DISTILL_MAX_ROWS]
+            ready = len(batch) >= GROUP_DISTILL_BATCH or _group_batch_stale(
+                batch[0]["ts"], GROUP_DISTILL_MAX_AGE_MIN
+            )
+            if not ready:
+                continue
+            ids = [r["id"] for r in batch]
+            if not self._claim_group_rows(ids):
+                continue
+            try:
+                self._distill_group_chat(chat_id, batch)
+            except Exception:
+                log.exception("群聊 %s 蒸馏失败,消息放回待蒸馏", chat_id)
+                self._set_group_rows(ids, 0)
+                continue
+            self._set_group_rows(ids, 1)
+
+    def _claim_group_rows(self, ids: List[int]) -> bool:
+        """认领一批消息(state 0→2);返回 False 说明别的进程已抢先处理。"""
+        placeholders = ",".join("?" for _ in ids)
+        cur = self.db.execute(
+            f"UPDATE group_messages SET state = 2"
+            f" WHERE id IN ({placeholders}) AND state = 0",
+            tuple(ids),
+        )
+        return cur.rowcount > 0
+
+    def _set_group_rows(self, ids: List[int], state: int) -> None:
+        placeholders = ",".join("?" for _ in ids)
+        self.db.execute(
+            f"UPDATE group_messages SET state = ? WHERE id IN ({placeholders})",
+            tuple([state] + ids),
+        )
+
+    def _distill_group_chat(self, chat_id: str, rows: list) -> None:
+        """把一群的暂存消息拼成记录,提炼后写入主人档案(source=group_chat)。"""
+        log.info("群聊蒸馏开始: chat=%s 消息 %d 条", chat_id, len(rows))
+        lines = []
+        for row in rows:
+            role, _ = self.family.resolve(
+                row.get("sender_union_id") or "", row.get("sender_open_id") or ""
+            )
+            tag = "[主人] " if role == "owner" else ""
+            name = row.get("sender_name") or "群友"
+            stamp = str(row.get("ts") or "")[5:16]
+            lines.append(f"[{stamp}] {tag}{name}: {row['content']}")
+        items = extract_group_memories(self.llm, "\n".join(lines), now=_now_label())
+        if items is None:
+            raise RuntimeError("群聊提炼调用失败")
+        if not items:
+            log.info("群聊蒸馏: chat=%s 消息 %d 条 → 无新信息", chat_id, len(rows))
+            return
+        self._write_candidates(
+            items, source="group_chat", timeout=GROUP_DISTILL_LLM_TIMEOUT
+        )
+        log.info(
+            "群聊蒸馏: chat=%s 消息 %d 条 → 候选 %d 条",
+            chat_id, len(rows), len(items),
+        )
+
     def _consume_relay_loop(self):
         """周期性消费其他实例投递的记忆中继,走本实例完整入库管线。"""
         while True:
@@ -2107,12 +2296,17 @@ class AssistantCore:
             log.exception("转达回执通知失败: %s", msg_id)
         update_outbox(msg_id, status=status, ack_ts=entry.get("ts", ""))
 
-    def _write_candidates(self, items: List[dict], source: str = "daily"):
+    def _write_candidates(
+        self, items: List[dict], source: str = "daily",
+        timeout: float | None = None,
+    ):
         """候选条目去重/合并/矛盾检测后入库,并为新条目建 embedding。"""
         # 语义去重/合并/矛盾检测:候选条目 vs 既有档案
         try:
             existing = self.store.find_similar(items, limit=20)
-            decisions = deduplicate_candidates(self.llm, items, existing)
+            decisions = deduplicate_candidates(
+                self.llm, items, existing, timeout=timeout
+            )
         except Exception:
             log.exception("去重/合并检测失败,降级为全部新增")
             decisions = [

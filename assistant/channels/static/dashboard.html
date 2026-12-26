@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>使用看板 · 知我计划</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-soft: #161a23;
+    --bg-card: #1c2130;
+    --border: #2a3040;
+    --text: #e6e9f0;
+    --text-dim: #8b93a7;
+    --accent: #d4a24e;
+    --accent-soft: rgba(212, 162, 78, 0.14);
+    --radius: 14px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 24px; border-bottom: 1px solid var(--border);
+    background: var(--bg-soft); position: sticky; top: 0; z-index: 10;
+  }
+  header .logo {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #f0c878, var(--accent) 70%);
+    display: flex; align-items: center; justify-content: center; font-size: 17px;
+  }
+  header h1 { font-size: 16px; font-weight: 600; }
+  header .sub { font-size: 12px; color: var(--text-dim); }
+  header .spacer { flex: 1; }
+  header a, header button {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    text-decoration: none; transition: all .15s;
+  }
+  header a:hover, header button:hover { color: var(--text); border-color: var(--accent); }
+  header button.active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  .inst-tabs { display: flex; gap: 6px; margin-left: 8px; }
+  .inst-tabs button {
+    border-radius: 999px; padding: 7px 16px;
+  }
+  .inst-tabs button.active { color: #14100a; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .main-tabs { display: flex; gap: 4px; margin-left: 8px; }
+  .main-tabs button {
+    background: transparent; border: 1px solid transparent; color: var(--text-dim);
+    padding: 7px 16px; border-radius: 999px; cursor: pointer; font-size: 13.5px; transition: all .15s;
+  }
+  .main-tabs button:hover { color: var(--text); }
+  .main-tabs button.active {
+    color: var(--accent); background: var(--accent-soft);
+    border-color: rgba(212, 162, 78, .45); font-weight: 600;
+  }
+  .pane[hidden] { display: none; }
+
+  main { max-width: 1120px; margin: 0 auto; padding: 24px 24px 64px; }
+
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+  .toolbar .label { font-size: 12.5px; color: var(--text-dim); margin-right: 2px; }
+  .chip {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    padding: 5px 14px; border-radius: 999px; cursor: pointer; font-size: 12.5px; transition: all .15s;
+  }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+  .chip.active { color: #14100a; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .toolbar .hint { margin-left: auto; font-size: 12px; color: var(--text-dim); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .gseg { margin-left: auto; display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .gseg button {
+    background: transparent; border: none; color: var(--text-dim);
+    padding: 5px 13px; font-size: 12px; cursor: pointer; transition: all .15s;
+  }
+  .gseg button:hover { color: var(--text); }
+  .gseg button.active { background: var(--accent); color: #14100a; font-weight: 600; }
+
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+  .card {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .card .k { font-size: 12px; color: var(--text-dim); }
+  .card .v { font-size: 26px; font-weight: 700; color: var(--accent); margin-top: 4px; line-height: 1.2; }
+  .card .v small { font-size: 12px; color: var(--text-dim); font-weight: 400; margin-left: 4px; }
+
+  .panel {
+    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px; margin-bottom: 18px;
+  }
+  .panel-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .panel-head h2 { font-size: 14px; font-weight: 600; }
+  .panel-head .note { font-size: 12px; color: var(--text-dim); }
+
+  .chart-scroll { overflow-x: auto; padding-bottom: 4px; }
+  .chart { display: flex; align-items: flex-end; gap: 3px; height: 170px; min-width: 100%; }
+  .bar-col {
+    flex: 1 0 10px; min-width: 10px; height: 100%; display: flex; flex-direction: column;
+    align-items: stretch; justify-content: flex-end; cursor: pointer; position: relative;
+  }
+  .bar-col .bar {
+    display: flex; flex-direction: column-reverse; overflow: hidden;
+    width: 72%; max-width: 56px; margin: 0 auto;
+    border-radius: 4px 4px 0 0; min-height: 2px;
+    transition: height .25s;
+  }
+  .bar-col:not(.has-data) .bar { width: 34%; background: #2f3646; border-radius: 2px; }
+  .bar-col.selected .bar { box-shadow: 0 0 0 2px var(--accent); }
+  .seg { width: 100%; min-height: 0; transition: opacity .15s; }
+  .bar-col:hover .seg { opacity: .82; }
+  .bar-col .cnt {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    font-size: 11px; font-weight: 700; color: #fff; pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .65); white-space: nowrap;
+  }
+  .bar-col .cnt.above { color: var(--text-dim); text-shadow: none; font-weight: 500; }
+  .bar-col .l {
+    font-size: 9.5px; color: var(--text-dim); text-align: center; margin-top: 5px;
+    white-space: nowrap; overflow: visible; font-variant-numeric: tabular-nums;
+  }
+  .bar-col.selected .l { color: var(--accent); font-weight: 600; }
+  .legend { display: flex; gap: 14px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--text-dim); flex-wrap: wrap; }
+  .legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .legend b { color: var(--text); font-weight: 600; }
+  .chart-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-dim); margin-top: 6px; }
+
+  .channels { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .channels span {
+    font-size: 11.5px; color: var(--text-dim); background: var(--bg-soft);
+    border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
+  }
+  .channels b { color: var(--accent); font-weight: 600; margin-left: 3px; }
+
+  .day-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .day-head h2 { font-size: 15px; font-weight: 600; }
+  .day-head .note { font-size: 12px; color: var(--text-dim); }
+
+  .turn {
+    border-top: 1px dashed var(--border); padding: 13px 0 3px;
+  }
+  .turn:first-of-type { border-top: none; }
+  .turn-head { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-dim); margin-bottom: 7px; }
+  .turn-head .time { font-variant-numeric: tabular-nums; }
+  .turn-head .tag {
+    background: var(--accent-soft); color: var(--accent); border-radius: 999px; padding: 1px 8px;
+  }
+  .turn-head .tag.person { background: var(--bg-soft); border: 1px solid var(--border); color: var(--text); }
+  .turn-head .speaker { color: var(--text); }
+  .q {
+    font-size: 14px; line-height: 1.65; color: var(--text); white-space: pre-wrap; word-break: break-word;
+    padding-left: 10px; border-left: 3px solid var(--user-bubble, #2b3a55);
+  }
+  .a {
+    margin-top: 8px; font-size: 13px; line-height: 1.7; color: #c3cadb;
+    padding-left: 10px; border-left: 3px solid var(--accent-soft); white-space: pre-wrap; word-break: break-word;
+  }
+  .a.empty { color: var(--text-dim); font-style: italic; }
+  .full {
+    margin-top: 8px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; font-size: 12.5px; line-height: 1.7; color: #aeb8cc;
+    white-space: pre-wrap; word-break: break-word; max-height: 340px; overflow-y: auto;
+  }
+  .more {
+    margin-top: 7px; background: transparent; border: none; color: var(--accent);
+    font-size: 12px; cursor: pointer; padding: 2px 0;
+  }
+  .more:hover { text-decoration: underline; }
+
+  .empty-state { text-align: center; color: var(--text-dim); font-size: 13px; padding: 34px 0; }
+  .err { color: #e08a8a; font-size: 13px; padding: 20px 0; }
+  .loading { color: var(--text-dim); font-size: 13px; padding: 20px 0; }
+
+  /* ---------- 记忆与梳理 ---------- */
+  .sec-head {
+    display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+    margin: 0 0 14px;
+  }
+  .sec-head h2 { font-size: 16px; font-weight: 600; }
+  .sec-head .note { font-size: 12px; color: var(--text-dim); }
+  .sec-head .spacer { flex: 1; }
+  .mini-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--text-dim);
+    padding: 5px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; transition: all .15s;
+  }
+  .mini-btn:hover { color: var(--accent); border-color: var(--accent); }
+  .mem-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
+  .chart.mini { height: 118px; }
+  .dim-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 12.5px; }
+  .dim-row .n { width: 64px; color: var(--text-dim); flex-shrink: 0; }
+  .dim-row .track { flex: 1; height: 8px; background: var(--bg-soft); border-radius: 999px; overflow: hidden; display: flex; }
+  .dim-row .track .seg { height: 100%; flex-shrink: 0; }
+  .dim-row .fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #b9863a, #e8bd6c); }
+  .dim-row .c { width: 42px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  .cs-inst { padding: 10px 0; border-top: 1px dashed var(--border); font-size: 12.5px; line-height: 1.7; color: var(--text-dim); }
+  .cs-inst:first-of-type { border-top: none; padding-top: 0; }
+  .cs-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
+  .cs-pipe {
+    font-size: 11.5px; color: var(--text-dim); background: var(--bg-soft);
+    border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; margin-bottom: 10px;
+  }
+  .cs-inst .who { color: var(--text); font-weight: 600; font-size: 13.5px; margin-right: 6px; }
+  .cs-inst .pill { margin-right: 4px; }
+  .cs-inst b { color: var(--accent); font-weight: 600; }
+  .run {
+    background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px;
+    padding: 7px 10px; margin-top: 7px; font-size: 11.8px; line-height: 1.6; color: var(--text-dim);
+  }
+  .run .rh { color: var(--text); margin-bottom: 2px; }
+  .pill {
+    display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .pill.dim { background: var(--bg-soft); color: var(--text-dim); border: 1px solid var(--border); }
+  .mem-line { padding: 9px 0; border-top: 1px dashed var(--border); }
+  .mem-line:first-child { border-top: none; padding-top: 0; }
+  .mem-line .content { font-size: 13px; line-height: 1.65; color: var(--text); word-break: break-word; }
+  .mem-line .meta {
+    margin-top: 5px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+    font-size: 11.5px; color: var(--text-dim);
+  }
+  .mem-line .meta .who { color: var(--accent); }
+  .day-run { border-top: 1px dashed var(--border); padding: 6px 0; }
+  .day-run:first-child { border-top: none; }
+  .day-run-head { font-size: 13px; color: var(--accent); font-weight: 600; padding: 4px 0; }
+  .prof {
+    background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px;
+    padding: 8px 10px; margin: 6px 0; font-size: 12.5px; line-height: 1.65;
+  }
+  .prof .ph { color: var(--accent); margin-bottom: 3px; }
+  .prof .pt { color: var(--text-dim); white-space: pre-wrap; }
+
+  @media (max-width: 900px) {
+    .mem-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 760px) {
+    .cards { grid-template-columns: repeat(2, 1fr); }
+    main { padding: 16px 14px 48px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">📊</div>
+  <div>
+    <h1>使用看板</h1>
+    <div class="sub" id="page-sub">每天问了什么 · 精简回答一览</div>
+  </div>
+  <div class="main-tabs" id="main-tabs">
+    <button data-tab="chat" class="active">对话统计</button>
+    <button data-tab="memory">记忆与梳理</button>
+  </div>
+  <div class="inst-tabs" id="inst-tabs"></div>
+  <div class="spacer"></div>
+  <a href="/">← 返回对话</a>
+</header>
+
+<main>
+  <section class="pane" id="pane-chat">
+  <div class="toolbar">
+    <span class="label">时间范围</span>
+    <span class="chips" id="chips"></span>
+    <span class="hint" id="chart-hint">点柱子查看当天的问答</span>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="k">提问总数</div><div class="v" id="s-total">–</div></div>
+    <div class="card"><div class="k" id="k-active">活跃天数</div><div class="v" id="s-active">–</div></div>
+    <div class="card"><div class="k" id="k-avg">活跃日均</div><div class="v" id="s-avg">–</div></div>
+    <div class="card"><div class="k" id="k-peak">单日最高</div><div class="v" id="s-peak">–</div></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2 id="chart-title">每日提问数</h2>
+      <span class="note" id="range-note"></span>
+      <div class="gseg" id="gran">
+        <button data-g="day" class="active">按日</button>
+        <button data-g="month">按月</button>
+      </div>
+    </div>
+    <div class="chart-scroll">
+      <div class="chart" id="chart"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="channels" id="channels"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head day-head">
+      <h2 id="day-title">选择一天</h2>
+      <span class="note" id="day-note"></span>
+    </div>
+    <div id="turns"><div class="empty-state">点击上方柱子，查看那天的提问与精简回答</div></div>
+  </div>
+  </section>
+
+  <section class="pane" id="pane-memory" hidden>
+  <div class="sec-head" id="memory">
+    <h2>记忆与梳理</h2>
+    <span class="note" id="mem-note"></span>
+    <div class="spacer"></div>
+    <button class="mini-btn" onclick="loadMemory()">⟳ 刷新</button>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="k">记忆总数</div><div class="v" id="m-total">–</div></div>
+    <div class="card"><div class="k">潜伏记忆</div><div class="v" id="m-latent">–</div></div>
+    <div class="card"><div class="k">向量索引</div><div class="v" id="m-emb">–</div></div>
+    <div class="card"><div class="k">待裁决矛盾</div><div class="v" id="m-conflicts">–</div></div>
+  </div>
+
+  <div class="mem-grid">
+    <div class="panel">
+      <div class="panel-head"><h2>记忆结构</h2><span class="note">按维度 / 来源 / 类型</span></div>
+      <div id="m-dims"></div>
+      <div class="channels" id="m-meta"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>梳理状态</h2><span class="note">每日 06:00 用量驱动</span></div>
+      <div id="m-consolidate"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>夜间固化记录</h2>
+      <span class="note">固化为合并/蒸馏/裁决等睡眠期操作，按最近24h对话量触发（>10次），不保证每晚执行。日常提取见「最近记忆」。</span>
+    </div>
+    <div id="m-history"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h2>记忆增长（近 30 天）</h2><span class="note" id="m-growth-note"></span></div>
+    <div class="chart-scroll"><div class="chart mini" id="m-chart"></div></div>
+    <div class="legend" id="m-legend"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h2>最近记忆</h2><span class="note">新入库的记忆与来源</span></div>
+    <div id="m-recent"></div>
+  </div>
+  </section>
+</main>
+
+<script>
+const PEER_LABELS = { me: '我' };
+const SERIES_COLORS = {
+  me:   ['#e8bd6c', '#b9863a'],
+  wife: ['#e79ab8', '#a94f72'],
+};
+const FALLBACK_COLORS = [['#8fb4e8', '#5a7fb8'], ['#8fd8b0', '#4f9c78'], ['#c9a0dc', '#8f5fb8']];
+const seriesColors = (key, i) => SERIES_COLORS[key] || FALLBACK_COLORS[i % FALLBACK_COLORS.length];
+const state = { tab: 'chat', instance: '', granularity: 'day', days: 30, selected: null, overview: null };
+const TAB_META = {
+  chat: { sub: '每天问了什么 · 精简回答一览' },
+  memory: { sub: '系统记忆、夜间固化与梳理产出' },
+};
+const RANGES = {
+  day: [{ v: 7, label: '近 7 天' }, { v: 30, label: '近 30 天' }, { v: 90, label: '近 90 天' }, { v: 0, label: '全部' }],
+  month: [{ v: 3, label: '近 3 月' }, { v: 6, label: '近 6 月' }, { v: 12, label: '近 12 月' }, { v: 0, label: '全部月份' }],
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '');
+
+async function api(url) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch (e) {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function instLabel(name) { return PEER_LABELS[name] || name; }
+
+async function loadInstances() {
+  try {
+    const data = await api('/api/instances');
+    const tabs = $('inst-tabs');
+    tabs.innerHTML = '';
+    if (!data.peers.length) return;
+    if (!state.instance) state.instance = 'all';
+    const entries = [
+      { key: 'all', label: '全部' },
+      { key: data.self, label: instLabel(data.self) },
+      ...data.peers.map(p => ({ key: p, label: instLabel(p) })),
+    ];
+    for (const e of entries) {
+      const b = document.createElement('button');
+      b.textContent = e.label;
+      b.style.display = '';
+      b.classList.toggle('active', e.key === state.instance);
+      b.onclick = () => {
+        state.instance = e.key;
+        state.selected = null;
+        [...tabs.children].forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        loadOverview();
+        loadMemory();
+      };
+      tabs.appendChild(b);
+    }
+  } catch (e) { /* 家庭视图未开启时忽略 */ }
+}
+
+function shortDate(d) { return d.slice(5); }
+
+function renderChips() {
+  const box = $('chips');
+  box.innerHTML = '';
+  for (const r of RANGES[state.granularity]) {
+    const b = document.createElement('button');
+    b.className = 'chip' + (r.v === state.days ? ' active' : '');
+    b.textContent = r.label;
+    b.onclick = () => {
+      state.days = r.v;
+      state.selected = null;
+      renderChips();
+      loadOverview();
+    };
+    box.appendChild(b);
+  }
+}
+
+function applyGranUI() {
+  const isMonth = state.granularity === 'month';
+  $('chart-title').textContent = isMonth ? '每月提问数' : '每日提问数';
+  $('chart-hint').textContent = isMonth ? '点柱子查看当月的问答' : '点柱子查看当天的问答';
+  $('k-active').textContent = isMonth ? '活跃月份' : '活跃天数';
+  $('k-avg').textContent = isMonth ? '活跃月均' : '活跃日均';
+  $('k-peak').textContent = isMonth ? '单月最高' : '单日最高';
+  document.querySelectorAll('#gran button').forEach(b => {
+    b.classList.toggle('active', b.dataset.g === state.granularity);
+  });
+}
+
+function renderGran() {
+  document.querySelectorAll('#gran button').forEach(b => {
+    b.onclick = () => {
+      if (state.granularity === b.dataset.g) return;
+      state.granularity = b.dataset.g;
+      state.days = state.granularity === 'month' ? 12 : 30;
+      state.selected = null;
+      applyGranUI();
+      renderChips();
+      $('day-title').textContent = state.granularity === 'month' ? '选择一个月份' : '选择一天';
+      $('day-note').textContent = '';
+      $('turns').innerHTML = `<div class="empty-state">点击上方柱子，查看${state.granularity === 'month' ? '当月' : '当天'}的提问与精简回答</div>`;
+      loadOverview();
+    };
+  });
+  applyGranUI();
+}
+
+function renderChart(data) {
+  const chart = $('chart');
+  chart.innerHTML = '';
+  const isMonth = state.granularity === 'month';
+  const max = Math.max(1, ...data.days.map(d => d.count));
+  const many = data.days.length > 45;
+  chart.style.width = many ? (data.days.length * 13) + 'px' : '100%';
+  const labelEvery = data.days.length <= (isMonth ? 12 : 31) ? 1 : Math.ceil(data.days.length / 12);
+  const series = data.series || [];
+
+  data.days.forEach((d, i) => {
+    const col = document.createElement('div');
+    col.className = 'bar-col' + (d.count ? ' has-data' : '') + (d.date === state.selected ? ' selected' : '');
+    const tip = [`${d.date} · 共 ${d.count} 次`];
+    series.forEach(s => { if ((d.by || {})[s.key]) tip.push(`${s.label} ${d.by[s.key]}`); });
+    col.title = tip.join(' · ');
+    col.onclick = () => { state.selected = d.date; selectPeriod(d.date); markSelected(); };
+
+    const pct = d.count ? Math.max(3, d.count / max * 100) : 0;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.style.height = d.count ? pct + '%' : '4px';
+
+    series.forEach((s, si) => {
+      const n = (d.by || {})[s.key] || 0;
+      if (!n) return;
+      const seg = document.createElement('div');
+      seg.className = 'seg';
+      const [c1, c2] = seriesColors(s.key, si);
+      seg.style.background = `linear-gradient(180deg, ${c1}, ${c2})`;
+      seg.style.height = (n / d.count * 100) + '%';
+      seg.title = `${s.label} ${n} 次`;
+      bar.appendChild(seg);
+    });
+
+    if (d.count) {
+      const cnt = document.createElement('div');
+      cnt.className = 'cnt';
+      cnt.textContent = d.count;
+      if (pct >= 18) {
+        cnt.style.bottom = `calc(${pct}% - 16px)`;
+      } else {
+        cnt.style.bottom = `calc(${pct}% + 4px)`;
+        cnt.classList.add('above');
+      }
+      col.appendChild(cnt);
+    }
+
+    const l = document.createElement('div');
+    l.className = 'l';
+    l.textContent = (i % labelEvery === 0) ? (isMonth ? d.date : shortDate(d.date)) : '';
+    col.append(bar, l);
+    chart.appendChild(col);
+  });
+}
+
+function markSelected() {
+  document.querySelectorAll('.bar-col').forEach((el, i) => {
+    el.classList.toggle('selected', state.overview && state.overview.days[i]?.date === state.selected);
+  });
+}
+
+async function loadOverview() {
+  const q = `instance=${encodeURIComponent(state.instance)}&days=${state.days}&granularity=${state.granularity}`;
+  try {
+    const data = await api('/api/stats/overview?' + q);
+    state.overview = data;
+    const isMonth = data.granularity === 'month';
+
+    $('s-total').textContent = data.total;
+    $('s-active').textContent = data.active_days;
+    $('s-avg').innerHTML = data.avg_active + `<small>次/${isMonth ? '月' : '天'}</small>`;
+    $('s-peak').innerHTML = data.peak.count + `<small>${data.peak.date ? (isMonth ? data.peak.date : shortDate(data.peak.date)) : ''}</small>`;
+    $('range-note').textContent = `${data.start} ~ ${data.end}`;
+
+    const totals = {};
+    for (const d of data.days) {
+      for (const s of (data.series || [])) totals[s.key] = (totals[s.key] || 0) + ((d.by || {})[s.key] || 0);
+    }
+    const legend = $('legend');
+    legend.innerHTML = '';
+    (data.series || []).forEach((s, i) => {
+      const item = document.createElement('span');
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      const [c1, c2] = seriesColors(s.key, i);
+      dot.style.background = `linear-gradient(180deg, ${c1}, ${c2})`;
+      const b = document.createElement('b');
+      b.textContent = totals[s.key] || 0;
+      item.append(dot, s.label + ' ', b, ' 次');
+      legend.appendChild(item);
+    });
+
+    const ch = $('channels');
+    ch.innerHTML = '';
+    if (data.channels.length) {
+      for (const c of data.channels) {
+        const s = document.createElement('span');
+        s.textContent = c.name;
+        const b = document.createElement('b');
+        b.textContent = c.count;
+        s.appendChild(b);
+        ch.appendChild(s);
+      }
+    } else {
+      ch.innerHTML = '<span>这段时间还没有对话</span>';
+    }
+
+    const inRange = data.days.some(d => d.date === state.selected);
+    if (!inRange) {
+      const last = [...data.days].reverse().find(d => d.count > 0);
+      state.selected = last ? last.date : (data.days[data.days.length - 1]?.date || null);
+    }
+    renderChart(data);
+    if (state.selected) selectPeriod(state.selected);
+  } catch (e) {
+    $('chart').innerHTML = `<div class="err">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function selectPeriod(period) {
+  const isMonth = state.granularity === 'month';
+  $('day-title').textContent = isMonth ? period + ' 月' : period;
+  $('day-note').textContent = '加载中…';
+  const box = $('turns');
+  try {
+    const q = `instance=${encodeURIComponent(state.instance)}&${isMonth ? 'month' : 'day'}=${encodeURIComponent(period)}`;
+    const data = await api('/api/stats/day?' + q);
+    const byPerson = {};
+    for (const t of data.turns) byPerson[t.person_label] = (byPerson[t.person_label] || 0) + 1;
+    const parts = Object.entries(byPerson).map(([k, v]) => `${k} ${v}`).join(' · ');
+    $('day-note').textContent = (data.series || []).length > 1
+      ? `${data.count} 次提问（${parts}）`
+      : `${data.count} 次提问`;
+    if (!data.count) {
+      box.innerHTML = `<div class="empty-state">${isMonth ? '这个月' : '这天'}没有提问</div>`;
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    for (const t of data.turns) frag.appendChild(turnNode(t));
+    box.replaceChildren(frag);
+  } catch (e) {
+    $('day-note').textContent = '';
+    box.innerHTML = `<div class="err">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+function turnNode(t) {
+  const wrap = document.createElement('div');
+  wrap.className = 'turn';
+
+  const head = document.createElement('div');
+  head.className = 'turn-head';
+  const time = document.createElement('span'); time.className = 'time';
+  time.textContent = (state.granularity === 'month' && t.day) ? `${shortDate(t.day)} ${t.time}` : t.time;
+  const chan = document.createElement('span'); chan.className = 'tag'; chan.textContent = t.channel;
+  head.append(time, chan);
+  if (t.person_label && state.instance === 'all') {
+    const who = document.createElement('span');
+    who.className = 'tag person';
+    who.textContent = t.person_label;
+    const idx = (state.overview?.series || []).findIndex(s => s.key === t.person);
+    const [c1] = seriesColors(t.person, Math.max(idx, 0));
+    who.style.color = c1;
+    who.style.borderColor = c1;
+    head.appendChild(who);
+  }
+  if (t.speaker) {
+    const sp = document.createElement('span'); sp.className = 'speaker'; sp.textContent = t.speaker;
+    head.appendChild(sp);
+  }
+
+  const q = document.createElement('div'); q.className = 'q'; q.textContent = t.question;
+
+  const a = document.createElement('div');
+  a.className = 'a' + (t.answer ? '' : ' empty');
+  a.textContent = t.answer || '（没有找到对应的回答）';
+
+  wrap.append(head, q, a);
+
+  if (t.answer_full && t.answer_full.length > (t.answer || '').length) {
+    const btn = document.createElement('button');
+    btn.className = 'more';
+    btn.textContent = `展开完整回答（${t.answer_chars} 字）`;
+    const full = document.createElement('div');
+    full.className = 'full';
+    full.hidden = true;
+    full.textContent = t.answer_full;
+    btn.onclick = () => {
+      full.hidden = !full.hidden;
+      btn.textContent = full.hidden ? `展开完整回答（${t.answer_chars} 字）` : '收起';
+    };
+    wrap.append(btn, full);
+  }
+  return wrap;
+}
+
+function fmtShortTs(ts) { return ts ? ts.slice(5, 16) : '—'; }
+
+function pill(text, dim) {
+  const s = document.createElement('span');
+  s.className = 'pill' + (dim ? ' dim' : '');
+  s.textContent = text;
+  return s;
+}
+
+async function loadMemory() {
+  $('mem-note').textContent = '加载中…';
+  try {
+    const data = await api('/api/memory/overview?instance=' + encodeURIComponent(state.instance));
+    renderMemory(data);
+  } catch (e) {
+    $('mem-note').textContent = '';
+    $('m-consolidate').innerHTML = `<div class="err">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+function renderMemory(data) {
+  $('mem-note').textContent = `记忆规模为全量 · 增长统计 ${data.start} ~ ${data.end}`;
+  if (data.recent_memories.length) {
+    $('mem-note').textContent += ` · 最新提取 ${fmtShortTs(data.recent_memories[0].ts)}`;
+  }
+  $('m-total').textContent = data.totals.memories;
+  $('m-latent').innerHTML = data.totals.latent + '<small>条</small>';
+  $('m-emb').textContent = data.totals.embeddings;
+  $('m-conflicts').textContent = data.totals.conflicts;
+
+  const dims = $('m-dims');
+  dims.innerHTML = '';
+  const dimMap = {};
+  for (const inst of data.instances) {
+    for (const d of (inst.dimensions || [])) {
+      if (!dimMap[d.key]) dimMap[d.key] = {};
+      dimMap[d.key][inst.key] = d.count;
+    }
+  }
+  const series = data.series || [];
+  const maxDim = Math.max(1, ...data.dimensions.map(d => d.count));
+
+  for (const d of data.dimensions) {
+    const row = document.createElement('div');
+    row.className = 'dim-row';
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = d.name;
+    const track = document.createElement('span'); track.className = 'track';
+
+    series.forEach((s, si) => {
+      const v = (dimMap[d.key] || {})[s.key] || 0;
+      if (!v) return;
+      const seg = document.createElement('span');
+      seg.className = 'seg';
+      const [c1, c2] = seriesColors(s.key, si);
+      seg.style.background = `linear-gradient(90deg, ${c1}, ${c2})`;
+      seg.style.width = (v / maxDim * 100) + '%';
+      seg.title = `${s.label} ${v}`;
+      track.appendChild(seg);
+    });
+
+    const c = document.createElement('span'); c.className = 'c'; c.textContent = d.count;
+    row.append(n, track, c);
+    dims.appendChild(row);
+  }
+
+  const meta = $('m-meta');
+  meta.innerHTML = '';
+  for (const s of data.sources) {
+    const chip = document.createElement('span');
+    chip.textContent = s.name;
+    const b = document.createElement('b'); b.textContent = s.count;
+    chip.appendChild(b);
+    meta.appendChild(chip);
+  }
+  for (const t of data.types) {
+    const chip = document.createElement('span');
+    chip.textContent = t.name;
+    const b = document.createElement('b'); b.textContent = t.count;
+    chip.appendChild(b);
+    meta.appendChild(chip);
+  }
+
+  const box = $('m-consolidate');
+  box.innerHTML = '';
+  const pipe = document.createElement('div');
+  pipe.className = 'cs-pipe';
+  pipe.textContent = '流程：潜伏盘点 → 合并同类项 → 情景蒸馏 → 经验蒸馏 → 矛盾裁决 → 画像重建';
+  box.appendChild(pipe);
+  for (const inst of data.instances) {
+    const wrap = document.createElement('div');
+    wrap.className = 'cs-inst';
+    const head = document.createElement('div');
+    head.className = 'cs-head';
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = inst.label;
+    head.append(
+      who,
+      pill(`记忆 ${inst.memories}`),
+      pill(`潜伏 ${inst.latent}`),
+      pill(`画像 v${inst.profile.versions}`),
+      pill(`矛盾 ${inst.conflicts}`, true),
+    );
+    wrap.appendChild(head);
+
+    const cs = inst.consolidation;
+    const st = cs.state || {};
+    const line1 = document.createElement('div');
+    line1.textContent = st.last_run
+      ? `上次固化：${st.last_run}${st.last_reason ? ` · 触发原因：${st.last_reason}` : ''} · 最近检查 ${st.last_check || '—'}`
+      : `尚无固化记录 · 最近检查 ${st.last_check || '—'}`;
+    wrap.appendChild(line1);
+
+    const line2 = document.createElement('div');
+    const pending = st.pending_since
+      ? `静默累计：${st.pending_since} 起 ${cs.pending_days}/10 天`
+      : '静默累计：未开始';
+    line2.textContent = `${pending} · 最近 24 小时对话 ${cs.recent_24h} 次（>10 触发）`;
+    wrap.appendChild(line2);
+
+    const line3 = document.createElement('div');
+    line3.textContent = `核心画像：v${inst.profile.versions} · ${inst.profile.latest_ts ? fmtShortTs(inst.profile.latest_ts) : '—'} · ${inst.profile.chars} 字 · 向量 ${inst.embeddings} 条`;
+    wrap.appendChild(line3);
+
+    if (cs.runs && cs.runs.length) {
+      for (const r of cs.runs.slice(0, 3)) {
+        const run = document.createElement('div');
+        run.className = 'run';
+        const rh = document.createElement('div');
+        rh.className = 'rh';
+        rh.textContent = `${fmtShortTs(r.ts)} · ${r.mode === 'auto' ? '自动' : '手动'}${r.reason ? ` · ${r.reason}` : ''}`;
+        const body = document.createElement('div');
+        body.textContent = (r.report || [])
+          .filter(x => !x.startsWith('睡眠固化完成'))
+          .join(' ｜ ');
+        run.append(rh, body);
+        wrap.appendChild(run);
+      }
+    } else {
+      const empty = document.createElement('div');
+      empty.className = 'run';
+      empty.textContent = '运行明细会在下次固化后记录在这里（已加入留痕）。';
+      wrap.appendChild(empty);
+    }
+    box.appendChild(wrap);
+  }
+
+  renderMemGrowth(data);
+  renderRecentMemories(data);
+  renderMemHistory(data);
+}
+
+function renderMemHistory(data) {
+  const box = $('m-history');
+  box.innerHTML = '';
+  const hist = data.consolidation_history || [];
+  if (!hist.length) {
+    box.innerHTML = '<div class="empty-state">还没有固化产出记录</div>';
+    return;
+  }
+
+  const totalMems = hist.reduce((a, d) => a + d.count, 0);
+  const totalProfs = hist.reduce((a, d) => a + d.profiles.length, 0);
+  const activeDays = hist.filter(d => d.count > 0).length;
+  const series = data.series || [];
+
+  const summary = document.createElement('div');
+  summary.className = 'run';
+  summary.textContent = `共 ${activeDays} 个固化日 · ${totalMems} 条新增记忆 · ${totalProfs} 次画像更新 · 点柱子查看当天详情`;
+  box.appendChild(summary);
+
+  // 柱状图
+  const chartWrap = document.createElement('div');
+  chartWrap.className = 'chart-scroll';
+  const chart = document.createElement('div');
+  chart.className = 'chart mini';
+  chart.id = 'm-hist-chart';
+  chartWrap.appendChild(chart);
+  box.appendChild(chartWrap);
+
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  box.appendChild(legend);
+
+  const detail = document.createElement('div');
+  detail.id = 'm-hist-detail';
+  box.appendChild(detail);
+
+  const max = Math.max(1, ...hist.map(d => d.count));
+
+  function highlight(idx) {
+    document.querySelectorAll('#m-hist-chart .bar-col').forEach((el, i) => {
+      el.classList.toggle('selected', i === idx);
+    });
+  }
+
+  function renderDetail(idx) {
+    const day = hist[idx];
+    detail.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'day-run-head';
+    const parts = [day.date, `新增 ${day.count} 条记忆`];
+    if (day.profiles.length) parts.push(`画像更新 ${day.profiles.length} 版`);
+    head.textContent = parts.join(' · ');
+    detail.appendChild(head);
+
+    for (const p of day.profiles) {
+      const prof = document.createElement('div');
+      prof.className = 'prof';
+      const ph = document.createElement('div');
+      ph.className = 'ph';
+      ph.textContent = `${p.person_label} · 核心画像 ${p.version} · ${fmtShortTs(p.ts)} · ${p.chars} 字`;
+      const preview = document.createElement('div');
+      preview.className = 'pt';
+      preview.textContent = p.content.slice(0, 160) + (p.content.length > 160 ? '…' : '');
+      const full = document.createElement('div');
+      full.className = 'pt';
+      full.hidden = true;
+      full.textContent = p.content;
+      const btn = document.createElement('button');
+      btn.className = 'more';
+      btn.textContent = '展开画像全文';
+      btn.onclick = () => {
+        full.hidden = !full.hidden;
+        btn.textContent = full.hidden ? '展开画像全文' : '收起';
+      };
+      prof.append(ph, preview, btn, full);
+      detail.appendChild(prof);
+    }
+
+    for (const m of day.items) {
+      const row = document.createElement('div');
+      row.className = 'mem-line';
+      const content = document.createElement('div');
+      content.className = 'content';
+      content.textContent = m.content;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const who = document.createElement('span'); who.className = 'who'; who.textContent = m.person_label;
+      meta.append(who, pill(m.dimension_name));
+      const ts = document.createElement('span'); ts.textContent = fmtShortTs(m.ts);
+      const imp = document.createElement('span'); imp.textContent = `重要度 ${m.importance}`;
+      meta.append(ts, imp);
+      row.append(content, meta);
+      detail.appendChild(row);
+    }
+    highlight(idx);
+  }
+
+  hist.forEach((d, i) => {
+    const col = document.createElement('div');
+    col.className = 'bar-col' + (d.count ? ' has-data' : '');
+    const tip = [`${d.date} · 新增 ${d.count} 条`];
+    series.forEach(s => { if ((d.by || {})[s.key]) tip.push(`${s.label} ${d.by[s.key]}`); });
+    col.title = tip.join(' · ');
+    col.onclick = () => renderDetail(i);
+
+    const pct = d.count ? Math.max(4, d.count / max * 100) : 0;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.style.height = d.count ? pct + '%' : '4px';
+
+    series.forEach((s, si) => {
+      const n = (d.by || {})[s.key] || 0;
+      if (!n) return;
+      const seg = document.createElement('div');
+      seg.className = 'seg';
+      const [c1, c2] = seriesColors(s.key, si);
+      seg.style.background = `linear-gradient(180deg, ${c1}, ${c2})`;
+      seg.style.height = (n / d.count * 100) + '%';
+      bar.appendChild(seg);
+    });
+
+    if (d.count) {
+      const cnt = document.createElement('div');
+      cnt.className = 'cnt';
+      cnt.textContent = d.count;
+      if (pct >= 22) cnt.style.bottom = `calc(${pct}% - 15px)`;
+      else { cnt.style.bottom = `calc(${pct}% + 4px)`; cnt.classList.add('above'); }
+      col.appendChild(cnt);
+    }
+
+    const l = document.createElement('div');
+    l.className = 'l';
+    l.textContent = d.date.slice(5);
+    col.append(bar, l);
+    chart.appendChild(col);
+  });
+
+  const totals = {};
+  hist.forEach(d => series.forEach(s => {
+    totals[s.key] = (totals[s.key] || 0) + ((d.by || {})[s.key] || 0);
+  }));
+  series.forEach((s, i) => {
+    const item = document.createElement('span');
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    const [c1, c2] = seriesColors(s.key, i);
+    dot.style.background = `linear-gradient(180deg, ${c1}, ${c2})`;
+    const b = document.createElement('b');
+    b.textContent = totals[s.key] || 0;
+    item.append(dot, s.label + ' ', b, ' 条');
+    legend.appendChild(item);
+  });
+
+  let lastActive = hist.length - 1;
+  while (lastActive >= 0 && !hist[lastActive].count) lastActive--;
+  if (lastActive < 0) lastActive = 0;
+  renderDetail(lastActive);
+}
+
+function renderMemGrowth(data) {
+  const chart = $('m-chart');
+  chart.innerHTML = '';
+  const max = Math.max(1, ...data.growth.map(d => d.count));
+  const every = Math.max(1, Math.ceil(data.growth.length / 12));
+  const series = data.series || [];
+  data.growth.forEach((d, i) => {
+    const col = document.createElement('div');
+    col.className = 'bar-col' + (d.count ? ' has-data' : '');
+    const tip = [`${d.date} · 新增 ${d.count} 条`];
+    series.forEach(s => { if ((d.by || {})[s.key]) tip.push(`${s.label} ${d.by[s.key]}`); });
+    col.title = tip.join(' · ');
+
+    const pct = d.count ? Math.max(3, d.count / max * 100) : 0;
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.style.height = d.count ? pct + '%' : '4px';
+    series.forEach((s, si) => {
+      const n = (d.by || {})[s.key] || 0;
+      if (!n) return;
+      const seg = document.createElement('div');
+      seg.className = 'seg';
+      const [c1, c2] = seriesColors(s.key, si);
+      seg.style.background = `linear-gradient(180deg, ${c1}, ${c2})`;
+      seg.style.height = (n / d.count * 100) + '%';
+      bar.appendChild(seg);
+    });
+    if (d.count) {
+      const cnt = document.createElement('div');
+      cnt.className = 'cnt';
+      cnt.textContent = d.count;
+      if (pct >= 22) cnt.style.bottom = `calc(${pct}% - 15px)`;
+      else { cnt.style.bottom = `calc(${pct}% + 4px)`; cnt.classList.add('above'); }
+      col.appendChild(cnt);
+    }
+    const l = document.createElement('div');
+    l.className = 'l';
+    l.textContent = (i % every === 0) ? shortDate(d.date) : '';
+    col.append(bar, l);
+    chart.appendChild(col);
+  });
+
+  const legend = $('m-legend');
+  legend.innerHTML = '';
+  const totals = {};
+  data.growth.forEach(d => series.forEach(s => {
+    totals[s.key] = (totals[s.key] || 0) + ((d.by || {})[s.key] || 0);
+  }));
+  series.forEach((s, i) => {
+    const item = document.createElement('span');
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    const [c1, c2] = seriesColors(s.key, i);
+    dot.style.background = `linear-gradient(180deg, ${c1}, ${c2})`;
+    const b = document.createElement('b');
+    b.textContent = totals[s.key] || 0;
+    item.append(dot, s.label + ' ', b, ' 条');
+    legend.appendChild(item);
+  });
+  const sum = data.growth.reduce((a, d) => a + d.count, 0);
+  $('m-growth-note').textContent = `共新增 ${sum} 条`;
+}
+
+function renderRecentMemories(data) {
+  const box = $('m-recent');
+  box.innerHTML = '';
+  if (!data.recent_memories.length) {
+    box.innerHTML = '<div class="empty-state">还没有记忆</div>';
+    return;
+  }
+  for (const m of data.recent_memories) {
+    const row = document.createElement('div');
+    row.className = 'mem-line';
+    const content = document.createElement('div');
+    content.className = 'content';
+    content.textContent = m.content;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = m.person_label;
+    meta.append(who, pill(m.dimension_name), pill(m.source_name, true));
+    const ts = document.createElement('span'); ts.textContent = fmtShortTs(m.ts);
+    const st = document.createElement('span'); st.textContent = `强度 ${m.strength}%`;
+    meta.append(ts, st);
+    row.append(content, meta);
+    box.appendChild(row);
+  }
+}
+
+const _url = new URLSearchParams(location.search);
+if (_url.get('g') === 'month') {
+  state.granularity = 'month';
+  state.days = Number(_url.get('days')) || 12;
+} else if (_url.get('days')) {
+  state.days = Number(_url.get('days'));
+}
+if (_url.get('instance')) state.instance = _url.get('instance');
+
+function switchTab(tab, updateUrl = true) {
+  if (!TAB_META[tab]) tab = 'chat';
+  state.tab = tab;
+  document.getElementById('pane-chat').hidden = tab !== 'chat';
+  document.getElementById('pane-memory').hidden = tab !== 'memory';
+  document.querySelectorAll('#main-tabs button').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === tab);
+  });
+  $('page-sub').textContent = TAB_META[tab].sub;
+  if (updateUrl) {
+    const p = new URLSearchParams(location.search);
+    if (tab === 'chat') p.delete('tab');
+    else p.set('tab', tab);
+    const qs = p.toString();
+    history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
+  }
+  window.scrollTo(0, 0);
+}
+
+document.querySelectorAll('#main-tabs button').forEach(b => {
+  b.onclick = () => switchTab(b.dataset.tab);
+});
+
+const initialTab = (_url.get('tab') === 'memory' || (!_url.get('tab') && location.hash === '#memory'))
+  ? 'memory' : 'chat';
+switchTab(initialTab, false);
+
+renderGran();
+renderChips();
+(async () => {
+  await loadInstances();
+  await Promise.all([loadOverview(), loadMemory()]);
+})();
+</script>
+</body>
+</html>

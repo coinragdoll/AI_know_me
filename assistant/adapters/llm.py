@@ -152,11 +152,18 @@ class LLMAdapter:
         resp = self._client.chat.completions.create(**kwargs)
         return _DeltaStream(resp)
 
-    def chat(self, messages: List[dict], simple: bool = False, max_tokens: int = 0) -> str:
+    def chat(
+        self,
+        messages: List[dict],
+        simple: bool = False,
+        max_tokens: int = 0,
+        timeout: float | None = None,
+    ) -> str:
         """一次性调用,返回完整文本。simple=True 走 flash。
 
         这条路只跑后台任务(摘要/提炼/访谈),正文上限用 LLM_MAX_TOKENS_TASK。
         max_tokens>0 时覆盖默认上限(清单逐项提炼等长输出任务用)。
+        timeout: 单次请求超时(秒);批处理不该无限等待时传入,默认沿用客户端超时。
         """
         kwargs = {
             "model": self._model(simple),
@@ -168,5 +175,7 @@ class LLMAdapter:
         extra = self._extra_body(simple, cap)
         if extra:
             kwargs["extra_body"] = extra
+        if timeout is not None:
+            kwargs["timeout"] = timeout
         resp = self._client.chat.completions.create(**kwargs)
         return resp.choices[0].message.content or ""

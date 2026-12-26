@@ -7,6 +7,7 @@ M3 升级:候选条目带重要度(0/1/2)与记忆类型(情景/语义);
 """
 import json
 import logging
+import threading
 from datetime import datetime
 from typing import List
 
@@ -78,6 +79,60 @@ FAMILY_EXTRACT_PROMPT = """你正在为家庭成员"{speaker}"维护个人档案
 没有值得记录的信息时输出 []。
 
 对话:
+{dialogue}"""
+
+# 群聊蒸馏单次调用硬超时(秒):后台批处理不该因端点偶发无响应无限挂起,
+# 超时失败后消息放回待蒸馏,下一轮再试。用线程 join 兜底,不依赖 HTTP 客户端
+# 的请求级超时(httpx2 对 OpenAI 的 timeout 参数并不总是生效)。
+GROUP_EXTRACT_TIMEOUT_SEC = 180
+
+
+def _chat_with_hard_timeout(llm: LLMAdapter, messages: list, timeout: float, **kwargs):
+    """带硬超时的一次性 LLM 调用;超时返回 None,底层 daemon 线程自行结束。"""
+    box: dict = {}
+
+    def _run():
+        try:
+            box["raw"] = llm.chat(messages, **kwargs)
+        except Exception as exc:  # noqa: BLE001
+            box["err"] = exc
+
+    worker = threading.Thread(target=_run, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        log.error("群聊提炼超时: %.0f 秒未返回", timeout)
+        return None
+    if "err" in box:
+        raise box["err"]
+    return box.get("raw", "")
+
+# 群聊批量蒸馏提取词:素材是"一段群消息记录",不是一问一答。
+# 主体必须保留说话人:[主人] 用"用户"视角(与主人档案口径一致),
+# 其余写"群友<名字>"——不能把群友的事洗成用户自己的事。
+GROUP_EXTRACT_PROMPT = """你正在为一个群聊整理"值得长期记住的事"。下面是群消息记录,每行带时间和说话人;标[主人]的是机器人的主人本人。
+记录时间:{now}
+
+只提取下面三类,宁缺毋滥:
+1. 约定与待办:时间、地点、要做的事、负责人、进度或状态;
+2. 事实与决定:群里敲定的结论、共享的事实、安排变更;
+3. 群友个人信息:某人明确表达的偏好、身份、近况、计划、情绪。
+
+规则:
+1. 每条必须写明是谁:标[主人]的写"用户…";其余写"群友<名字>…"(如"群友张三下周去杭州"),
+   不得把群友的事写成用户的事;
+2. 不推测、不引申;寒暄、表情、附和、无信息量的闲聊一律不提取;
+3. 有人一次列出多项事项(待办、清单、安排)时逐项提取,一项一条,保留事项名、状态、时间、
+   负责人、下一步动作,不得概括成一条或漏项;
+4. 记录中出现"明天/下周/昨天"等相对时间,以上面的记录时间为基准换算成具体日期;
+5. 为每条评估:
+   - importance 重要度:2=关键约定/承诺/人生事实;1=一般信息;0=琐碎随口;
+   - memory_type 记忆类型:episode=带时间场景的具体事件;semantic=稳定的概括认知;
+6. 输出严格 JSON 数组,不要任何额外文字。格式:
+[{{"content":"...","dimension":"fact|preference|value|emotion|plan|style","emotion":"平静|积极|消极|强烈或空","confidence":0到1的小数,"importance":0或1或2,"memory_type":"episode|semantic"}}]
+没有值得记录的信息时输出 []。
+
+群聊记录:
 {dialogue}"""
 
 # 去重/合并/矛盾检测提示词
@@ -179,8 +234,45 @@ def extract_family_memories(
     return _parse_json_array(raw)
 
 
+def extract_group_memories(
+    llm: LLMAdapter, dialogue: str, now: str | None = None
+) -> list | None:
+    """群聊批量蒸馏:从一段群消息记录里提炼候选条目。
+
+    dialogue 需已按 "[时间] 说话人: 内容" 拼好,[主人] 的发言由调用方标注。
+    返回条目格式与 extract_memories 相同(不含 subject)。
+    返回 None 表示调用失败(超时/网络),调用方应把消息放回待蒸馏;
+    返回 [] 表示调用成功但没有值得记录的信息。
+    """
+    try:
+        raw = _chat_with_hard_timeout(
+            llm,
+            [
+                {"role": "system", "content": "你是信息提取器,只输出 JSON。"},
+                {
+                    "role": "user",
+                    "content": GROUP_EXTRACT_PROMPT.format(
+                        dialogue=dialogue, now=now or _now_label()
+                    ),
+                },
+            ],
+            GROUP_EXTRACT_TIMEOUT_SEC,
+            simple=True,  # 后台提炼任务走 flash
+            max_tokens=LLM_MAX_TOKENS_EXTRACT,
+        )
+    except Exception:
+        log.exception("群聊提炼调用失败")
+        return None
+    if raw is None:
+        return None
+    return _parse_json_array(raw)
+
+
 def deduplicate_candidates(
-    llm: LLMAdapter, candidates: List[dict], existing: List[dict]
+    llm: LLMAdapter,
+    candidates: List[dict],
+    existing: List[dict],
+    timeout: float | None = None,
 ) -> List[dict]:
     """将候选条目与既有档案比对,返回"应该写入"的决定列表。
 
@@ -247,6 +339,7 @@ def deduplicate_candidates(
             ],
             simple=True,  # 后台去重/合并任务走 flash
             max_tokens=LLM_MAX_TOKENS_EXTRACT,
+            timeout=timeout,
         )
     except Exception:
         log.exception("去重/合并调用失败,降级为全部新增")

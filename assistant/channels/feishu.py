@@ -667,6 +667,7 @@ class FeishuChannel:
                 "union_id": union_id,
                 "open_id": sender_open_id,
                 "chat_type": chat_type,
+                "chat_id": session_id if chat_type == "group" else "",
                 "mentioned": mentioned,
             }
 
@@ -721,6 +722,7 @@ class FeishuChannel:
                     return
                 if caption:
                     # 纯文字的富文本(没带图):按普通文字消息处理
+                    self._record_group_message(sender, msg.message_id, caption)
                     self._spawn(
                         self._process,
                         msg.message_id,
@@ -751,6 +753,7 @@ class FeishuChannel:
             text = text.strip()
             if not text:
                 return
+            self._record_group_message(sender, msg.message_id, text)
             self._spawn(
                 self._process,
                 msg.message_id,
@@ -949,6 +952,8 @@ class FeishuChannel:
 
             # 语料已经存下,回不回话另说:群里没 @ 机器人的语音,
             # 拿转写文字判一句是不是在问 AI(转不出来时放行,走「没听清」提示)。
+            if transcript:
+                self._record_group_message(sender, message_id, transcript)
             if not self._group_wants_me(transcript, sender, session_id, message_id):
                 return True
 
@@ -2037,7 +2042,7 @@ class FeishuChannel:
             tail = suffix.strip() if suffix else ""
             if broken:
                 tail = f"{tail}\n\n{note}" if tail else note
-            if not tail.strip() and not sender.ids:
+            if not tail.strip() and not sender.ids and not full:
                 tail = REPLY_FAILED_HINT
             ids = sender.finish(tail, want_button and not sender.broken)
             total = len(ids)
@@ -2395,6 +2400,36 @@ class FeishuChannel:
             if key:
                 text = text.replace(key, f"@{getattr(m, 'name', '') or ''}")
         return _AT_PLACEHOLDER.sub("", text).strip()
+
+    def _record_group_message(
+        self, sender: dict, message_id: str, text: str
+    ) -> None:
+        """群消息落库暂存:无论机器人接不接话都记,供后台批量蒸馏进主人档案。
+
+        message_id 唯一,飞书事件重推时直接忽略。落库失败只记日志,不影响回复。
+        """
+        if sender.get("chat_type") != "group":
+            return
+        text = (text or "").strip()
+        chat_id = sender.get("chat_id") or ""
+        if not text or not chat_id:
+            return
+        try:
+            self.core.db.execute(
+                "INSERT OR IGNORE INTO group_messages"
+                "(chat_id, message_id, sender_name, sender_open_id,"
+                " sender_union_id, content) VALUES(?,?,?,?,?,?)",
+                (
+                    chat_id,
+                    message_id,
+                    sender.get("name", ""),
+                    sender.get("open_id", ""),
+                    sender.get("union_id", ""),
+                    text,
+                ),
+            )
+        except Exception:
+            log.exception("群消息落库失败")
 
     def _process(
         self, message_id: str, session_id: str, text: str, sender: dict
