@@ -10,6 +10,18 @@
 
 🎬 **Video intro (Chinese, Bilibili)**: [We each raised an AI — and they had the argument for us](https://www.bilibili.com/video/BV1DASJz1Euv/) — a quick look at what Zhiwo is and why I built it.
 
+## It had the arguments for us
+
+Most of the friction between my wife and me was never about right or wrong — it was "I thought" vs "you thought": when the baby can start salt, who's free on the weekend, who actually said that thing last time. Each holding a version, drifting apart.
+
+Then we each raised an AI. Now, when we disagree, we let it check the facts and dig up what we actually said, put the evidence on the table, and compare notes with the result — many arguments get defused by facts before they even start. It remembers each of our preferences, relays messages without distortion, never drops a reminder.
+
+Slowly we stopped being two people pulling against each other and became comrades side by side: hand the checking, note-keeping, and message-relaying to it, and keep the patience and the kind words for each other.
+
+Zhiwo is like a chariot we share — it rolls over the small frictions of daily life so we can free our hands and look ahead, together.
+
+---
+
 **Zhiwo** is a personal AI assistant that runs on your own machine. It chats with you, looks things up, and handles everyday tasks — while quietly accumulating memory about you along the way: your preferences, experiences, speaking style, and way of thinking. The longer you use it, the better it understands you. All data lives in a local SQLite database, is fully exportable, and is never locked to any vendor.
 
 What makes it different from a generic chatbot:
